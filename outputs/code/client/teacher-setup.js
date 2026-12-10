@@ -4,7 +4,7 @@
 // 방 만들기를 누르면 create 를 보내고, 서버가 'created' 로 답하면 고른 설정(settings)과 문제(questions)를
 // 기존 메시지 그대로 곧바로 보낸다. 고른 설정은 localStorage(sg-tsetup), 문제는 qset.js 의 초안(sg-qdraft)에 남는다.
 import { EXAMPLES, EXAMPLE_TITLE } from './examples.js';
-import { CHARACTERS, MODES, MAPS, MINUTES, TAG_COOLDOWNS } from './shared/config.js';
+import { CHARACTERS, MODES, MAPS, MINUTES, TAG_COOLDOWNS, AUTO_NEXT } from './shared/config.js';
 import { MAF, MEETING_CHOICES } from './mafiaconst.js';
 import { buildGrid } from './shared/mapgrid.js';
 import { renderMap, renderOverview } from './maprender.js';
@@ -32,7 +32,12 @@ const DEFAULTS = {
   notebook: true,
   chaserSpeed: 'same',
   tagCooldown: 0,
+  noRepeat: false,
+  autoNext: 0,
+  autoMap: false,
 };
+// 끝나면 자동 시작: 판이 끝나고 몇 초 뒤에 다음 판을 시작할지 (0 = 끄기)
+export const AUTO_CHOICES = AUTO_NEXT.map((n) => ({ id: String(n), name: n ? `${n}초 뒤` : '끄기' }));
 // 잠귀신 속도 (잠귀신 술래잡기에서만). 값 이름은 서버와 약속한 것 그대로.
 // 잠귀신이 한 명을 재운 뒤 다음 사람을 재울 수 있을 때까지 쉬는 시간 (잠귀신 술래잡기에서만). 0 = 기본
 export const TAG_COOLS = TAG_COOLDOWNS.map((n) => ({ id: String(n), name: n ? `${n}초` : '기본 (6초, 안개가 좁아지면 늘어남)' }));
@@ -372,6 +377,7 @@ export function initTeacherSetup(opts) {
   fill($('ts-chasers'), [{ id: 'auto', name: '자동 (인원에 맞춰 추천)' }, ...[1, 2, 3].map((n) => ({ id: String(n), name: `${n}명` }))]);
   fill($('ts-speed'), CHASER_SPEEDS);
   fill($('ts-cool'), TAG_COOLS);
+  fill($('ts-auto'), AUTO_CHOICES);
   fill($('ts-missions'), [3, 4, 5, 6, 7, 8].map((n) => ({ id: String(n), name: `${n}개` })));
   fill($('ts-minutes'), MINUTES.map((n) => ({ id: String(n), name: `${n}분` })));
   fill($('ts-meetings'), MEETING_CHOICES.map((n) => ({ id: String(n), name: n ? `${n}번` : '없음' })));
@@ -386,9 +392,12 @@ export function initTeacherSetup(opts) {
     setup.fogLoot = $('ts-fogloot').value !== 'off';
     setup.notebook = $('ts-notebook').value !== 'off';
     setup.reveal = $('ts-reveal').value !== 'off';
+    setup.autoNext = Number($('ts-auto').value);
+    setup.autoMap = $('ts-automap').checked;
+    setup.noRepeat = $('ts-norepeat').checked;
     apply();
   };
-  for (const id of ['ts-chasers', 'ts-speed', 'ts-cool', 'ts-missions', 'ts-minutes', 'ts-meetings', 'ts-fogloot', 'ts-notebook', 'ts-reveal']) $(id).addEventListener('change', readForm);
+  for (const id of ['ts-chasers', 'ts-speed', 'ts-cool', 'ts-missions', 'ts-minutes', 'ts-meetings', 'ts-fogloot', 'ts-notebook', 'ts-reveal', 'ts-auto', 'ts-automap', 'ts-norepeat']) $(id).addEventListener('change', readForm);
 
   const setSelect = (id, v, fallback) => {
     const sel = $(id);
@@ -401,6 +410,7 @@ export function initTeacherSetup(opts) {
     if (!MAPS.some((m) => m.id === setup.map)) setup.map = DEFAULTS.map;
     if (!CHASER_SPEEDS.some((s) => s.id === setup.chaserSpeed)) setup.chaserSpeed = DEFAULTS.chaserSpeed;
     if (!TAG_COOLDOWNS.includes(setup.tagCooldown)) setup.tagCooldown = DEFAULTS.tagCooldown;
+    if (!AUTO_NEXT.includes(setup.autoNext)) setup.autoNext = DEFAULTS.autoNext;
     for (const [box, key] of [['ts-modes', 'mode'], ['ts-maps', 'map']]) {
       for (const b of $(box).children) b.setAttribute('aria-checked', String(b.dataset.id === setup[key]));
     }
@@ -419,11 +429,17 @@ export function initTeacherSetup(opts) {
     $('ts-fogloot').value = onOff(setup.fogLoot);
     $('ts-notebook').value = onOff(setup.notebook);
     $('ts-reveal').value = onOff(setup.reveal);
+    setSelect('ts-auto', setup.autoNext, 0);
+    $('ts-automap').checked = !!setup.autoMap;
+    $('ts-automap').disabled = !setup.autoNext;
+    $('ts-norepeat').checked = !!setup.noRepeat;
+    $('ts-norepeat-text').textContent = `지난 판 ${chaser}은 이번 판에 뽑지 않기`;
     const speed = CHASER_SPEEDS.find((s) => s.id === setup.chaserSpeed);
     $('ts-more-sum').textContent =
       `· ${chaser} ${setup.chasers === 'auto' ? '자동' : setup.chasers + '명'}` +
       (mafia ? ` · 회의 종 ${setup.meetings ? setup.meetings + '번' : '없음'}` : ` · ${speed ? speed.name : ''}` + (tagCoolName(setup.tagCooldown) ? ` · ${tagCoolName(setup.tagCooldown)}` : '')) +
-      ` · 랜턴 ${setup.missions}개 · ${setup.minutes}분`;
+      ` · 랜턴 ${setup.missions}개 · ${setup.minutes}분` +
+      (setup.autoNext ? ` · 끝나면 ${setup.autoNext}초 뒤 자동 시작` : '');
     storeSetup(setup);
   }
 
@@ -457,8 +473,8 @@ export function initTeacherSetup(opts) {
       pw.focus();
       return;
     }
-    const { mode, map, chasers, missions, minutes, meetings, reveal, fogLoot, notebook, chaserSpeed, tagCooldown } = setup;
-    pending = { settings: { mode, map, chasers, missions, minutes, meetings, reveal, fogLoot, notebook, chaserSpeed, tagCooldown }, set };
+    const { mode, map, chasers, missions, minutes, meetings, reveal, fogLoot, notebook, chaserSpeed, tagCooldown, noRepeat, autoNext, autoMap } = setup;
+    pending = { settings: { mode, map, chasers, missions, minutes, meetings, reveal, fogLoot, notebook, chaserSpeed, tagCooldown, noRepeat, autoNext, autoMap }, set };
     createBtn.disabled = true; // 연타 막기
     setTimeout(() => (createBtn.disabled = false), 1500);
     opts.send(pw ? { t: 'create', password: pw.value } : { t: 'create' });

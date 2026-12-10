@@ -433,6 +433,9 @@ input::placeholder { color: #a39cb8; }
 .pick-list { display: grid; gap: 6px; }
 .pick-row { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 1.05rem; min-height: 44px; }
 .pick-row input { width: 28px; height: 28px; min-height: 0; margin: 0; flex: none; }
+.check-row { display: flex; align-items: center; gap: 10px; min-height: 48px; }
+.check-row input { width: 28px; height: 28px; min-height: 0; margin: 0; flex: none; }
+#g-over-auto { font-weight: 700; }
 
 /* 모닥불 회의 화면 */
 .meeting { position: absolute; inset: 0; z-index: 7; display: grid; place-items: center; background: rgba(31, 22, 50, .78);

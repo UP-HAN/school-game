@@ -87,9 +87,18 @@
             <label>회의 종 횟수 <select id="t-meetings"></select></label>
             <label>추방된 사람 정체 공개 <select id="t-reveal-role"><option value="on">켜기</option><option value="off">끄기</option></select></label>
           </div>
-          <button id="t-pick-toggle" class="btn small" type="button" aria-expanded="false">꿈도둑 몰래 정하기 열기</button>
+        </div>
+        <!-- 끝나면 자동 시작 -->
+        <div class="row two">
+          <label>끝나면 자동 시작 <select id="t-auto"></select></label>
+          <label class="check-row"><input type="checkbox" id="t-automap"> 자동 시작할 때 맵 무작위로 바꾸기</label>
+        </div>
+        <!-- 잠귀신·꿈도둑 정하기 (두 놀이 방법 모두) -->
+        <div class="imp-settings">
+          <label class="check-row"><input type="checkbox" id="t-norepeat"> <span id="t-norepeat-text">지난 판 잠귀신은 이번 판에 뽑지 않기</span></label>
+          <button id="t-pick-toggle" class="btn small" type="button" aria-expanded="false">잠귀신 몰래 정하기 열기</button>
           <div id="t-pick" class="pick-list" hidden>
-            <p class="hint">체크한 학생만 꿈도둑이 돼요. 아무도 고르지 않으면 무작위예요. (TV에 띄울 때는 닫아 두세요)</p>
+            <p id="t-pick-hint" class="hint"></p>
             <div id="t-pick-rows"></div>
           </div>
         </div>
@@ -240,6 +249,7 @@
         <p id="g-over-text" class="sub"></p>
         <p id="g-over-roles" class="sub"></p>
         <p id="g-over-chaser" class="sub"></p>
+        <p id="g-over-auto" class="sub" hidden></p>
         <button id="g-myreport" class="btn primary" type="button" hidden>내 퀴즈 노트</button>
       </div>
     </div>

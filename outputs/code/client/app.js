@@ -4,7 +4,7 @@ import { drawCharacter } from './characters.js';
 import { startGame } from './game.js';
 import { initMission } from './mission.js';
 import { initQset } from './qset.js';
-import { initTeacherSetup, arrangeLobby, CHASER_SPEEDS, tagCoolName } from './teacher-setup.js';
+import { initTeacherSetup, arrangeLobby, CHASER_SPEEDS, tagCoolName, AUTO_CHOICES } from './teacher-setup.js';
 import { initReport, showTeacherReport, showMyReport } from './report.js';
 import { initMeeting } from './meeting.js';
 import { initManual } from './manual.js';
@@ -1074,6 +1074,8 @@ const onMessage = {
   },
   room(m) {
     room = m;
+    autoUntil = m.autoLeft ? Date.now() + m.autoLeft : 0; // 자동 시작 예정 시각
+    showAutoLeft();
     if (!session) return;
     if (m.phase === 'game') return enterGame();
     leaveGame();
@@ -1358,9 +1360,17 @@ function renderTeacher() {
   $('t-cool').value = String(coolSec);
   if ($('t-cool').selectedIndex < 0) $('t-cool').value = '0';
   $('t-cool-wrap').hidden = isMafia(room);
+  // 끝나면 자동 시작 · 지난 판 잠귀신 빼기
+  $('t-auto').value = String(Number(room.settings.autoNext) || 0);
+  if ($('t-auto').selectedIndex < 0) $('t-auto').value = '0';
+  $('t-automap').checked = !!room.settings.autoMap;
+  $('t-automap').disabled = !room.settings.autoNext;
+  $('t-norepeat').checked = !!room.settings.noRepeat;
+  $('t-norepeat-text').textContent = `지난 판 ${chaser}${josa(chaser, '은', '는')} 이번 판에 뽑지 않기`;
   $('t-more-sum').textContent =
     `· ${T().mode} · ${(MAPS.find((m) => m.id === room.settings.map) || {}).name || ''} · 랜턴 ${room.settings.missions}개 · ${room.settings.minutes}분` +
-    (isMafia(room) ? '' : ` · ${CHASER_SPEEDS.find((s) => s.id === speedId).name}` + (tagCoolName(coolSec) ? ` · ${tagCoolName(coolSec)}` : ''));
+    (isMafia(room) ? '' : ` · ${CHASER_SPEEDS.find((s) => s.id === speedId).name}` + (tagCoolName(coolSec) ? ` · ${tagCoolName(coolSec)}` : '')) +
+    (room.settings.autoNext ? ` · 끝나면 ${room.settings.autoNext}초 뒤 자동 시작` : '');
   if (teacherSetup) teacherSetup.remember(room.settings); // 다음에 방을 만들 때도 같은 설정으로
   $('t-report').hidden = !room.recordCount;
   // 퀴즈 문제 상태
@@ -1382,14 +1392,21 @@ function renderTeacher() {
   if (mafia) {
     $('t-meetings').value = String(room.settings.meetings ?? MAF.meetingsDefault);
     $('t-reveal-role').value = room.settings.reveal === false ? 'off' : 'on';
-    renderPickList();
   }
-  const use = mafia && picked.size ? picked.size : chaserCount(room.settings, count);
+  // 몰래 정하기 (두 놀이 방법 모두)
+  $('t-pick-toggle').textContent = `${chaser} 몰래 정하기 ${$('t-pick').hidden ? '열기' : '닫기'}`;
+  $('t-pick-hint').textContent =
+    `체크한 학생만 ${chaser}${josa(chaser, '이', '가')} 돼요. 아무도 고르지 않으면 무작위예요. (TV에 띄울 때는 닫아 두세요)` +
+    (room.settings.noRepeat ? ' 정한 것은 이번 한 판만 쓰여요.' : '');
+  renderPickList();
+  const use = picked.size ? picked.size : chaserCount(room.settings, count);
   const balance =
     `${chaser} ${use}명 · 학생 ${count - use}명으로 시작해요.` +
-    (mafia && picked.size ? ' (선생님이 몰래 정함)' : use !== rec ? ` (추천은 ${rec}명)` : '');
+    (picked.size ? ' (선생님이 몰래 정함)' : use !== rec ? ` (추천은 ${rec}명)` : '');
   $('t-hint').textContent =
-    need > 0
+    autoUntil
+      ? '곧 다음 판이 자동으로 시작돼요. 멈추려면 「설정 바꾸기」에서 자동 시작을 끄세요.'
+      : need > 0
       ? `${need}명 더 들어오면 시작할 수 있어요. 게임 중에도 들어올 수 있어요.`
       : !qs
         ? '퀴즈 문제를 올리면 시작할 수 있어요.'
@@ -1401,7 +1418,20 @@ function renderTeacher() {
   });
 }
 
-// 선생님: 꿈도둑 몰래 정하기 목록 (펼쳤을 때만 보인다. 학생 화면에는 절대 안 간다)
+// 끝나면 자동 시작: 결과 창에 "○초 뒤 다음 판" 을 보여 준다
+let autoUntil = 0;
+function showAutoLeft() {
+  const el = $('g-over-auto');
+  if (!el) return;
+  const on = !!(room && room.phase === 'game' && room.over && autoUntil);
+  el.hidden = !on;
+  if (on)
+    el.textContent =
+      `${Math.max(1, Math.ceil((autoUntil - Date.now()) / 1000))}초 뒤 다음 판이 자동으로 시작돼요` +
+      (session && session.role === 'teacher' ? ' (멈추려면 선생님 메뉴 → 이번 판 끝내기)' : '');
+}
+
+// 선생님: 잠귀신·꿈도둑 몰래 정하기 목록 (펼쳤을 때만 보인다. 학생 화면에는 절대 안 간다)
 let picked = new Set(); // 서버가 'picked' 로 돌려준 id 목록
 function renderPickList() {
   const box = $('t-pick-rows');
@@ -1503,17 +1533,22 @@ function init() {
       notebook: $('t-notebook').value !== 'off',
       chaserSpeed: $('t-speed').value,
       tagCooldown: Number($('t-cool').value),
+      autoNext: Number($('t-auto').value),
+      autoMap: $('t-automap').checked,
+      noRepeat: $('t-norepeat').checked,
     });
   };
+  fillSelect($('t-auto'), AUTO_CHOICES);
+  setInterval(showAutoLeft, 500);
   fillSelect($('t-minutes'), MINUTES.map((n) => ({ id: String(n), name: `${n}분` })));
   fillSelect($('t-meetings'), MEETING_CHOICES.map((n) => ({ id: String(n), name: n ? `${n}번` : '없음' })));
   $('t-meetings').value = String(MAF.meetingsDefault);
-  for (const id of ['t-mode', 't-map', 't-chasers', 't-missions', 't-minutes', 't-meetings', 't-reveal-role', 't-fogloot', 't-notebook', 't-speed', 't-cool']) $(id).addEventListener('change', sendSettings);
+  for (const id of ['t-mode', 't-map', 't-chasers', 't-missions', 't-minutes', 't-meetings', 't-reveal-role', 't-fogloot', 't-notebook', 't-speed', 't-cool', 't-auto', 't-automap', 't-norepeat']) $(id).addEventListener('change', sendSettings);
   $('t-pick-toggle').addEventListener('click', () => {
     const open = $('t-pick').hidden;
     $('t-pick').hidden = !open;
     $('t-pick-toggle').setAttribute('aria-expanded', String(open));
-    $('t-pick-toggle').textContent = open ? '꿈도둑 몰래 정하기 닫기' : '꿈도둑 몰래 정하기 열기';
+    $('t-pick-toggle').textContent = `${T().chaser} 몰래 정하기 ${open ? '닫기' : '열기'}`;
   });
   meetingView = initMeeting({ send, toast });
   applyKeyHints(); // 버튼 아래 키 글자 "(Space)" 등을 keys.js 값으로 채운다

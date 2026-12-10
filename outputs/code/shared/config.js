@@ -96,6 +96,10 @@ export function tagCooldownMs(settings, stagedMs) {
   return TAG_COOLDOWNS.includes(sec) && sec > 0 ? sec * 1000 : stagedMs;
 }
 
+// 끝나면 자동 시작: 판이 끝나고 몇 초 뒤에 다음 판을 시작할지. 0 = 끄기.
+export const AUTO_NEXT = [0, 15, 20, 30, 60]; // 끝 연출이 약 6초라 가장 짧은 값도 결과 창을 9초쯤 볼 수 있게
+export const AUTO_LOBBY_MS = 1500; // 자동 시작 때 대기방에 잠깐 머무는 시간
+
 // 잠귀신 술래잡기 규칙 숫자 (06 명세 10-1절). 안개 단계에 따라 바뀌는 값은 FOG 표의 0단계가 이 값이다.
 export const CHASE = {
   reach: 75, // 꿈 걸기·깨우기가 닿는 거리

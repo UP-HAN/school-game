@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import {
   COLORS, CHARACTERS, MODES, MAPS, LIMITS, GAME, CHASE, MINUTES, MAFIA, MEETINGS, FOG, LOOT, ITEMS, ITEM_POOLS, ENERGY, STREAK,
-  chaserCount, maxChasers, modeOf, stageValue, lootCount, CHASER_SPEED, CHASER_SPEED_DEFAULT, chaserSpeedOf, TAG_COOLDOWNS, tagCooldownMs, lootPool,
+  chaserCount, maxChasers, modeOf, stageValue, lootCount, CHASER_SPEED, CHASER_SPEED_DEFAULT, chaserSpeedOf, TAG_COOLDOWNS, tagCooldownMs, lootPool, AUTO_NEXT, AUTO_LOBBY_MS,
 } from '../shared/config.js';
 import { buildGrid, canStand, touchesRect, spawnPoint, validateMap, roomAt, distToRect, lootFurniture, floorAt, darkVisionAt } from '../shared/mapgrid.js';
 import { sanitizeSet, isCorrect } from '../shared/questions.js';
@@ -62,6 +62,7 @@ function applyOverride(target, src) {
 const GROUPS = { chase: CHASE, mafia: MAFIA, fog: FOG, loot: LOOT, streak: STREAK, energy: ENERGY, items: ITEMS };
 for (const [name, target] of Object.entries(GROUPS)) applyOverride(target, OVR[name]);
 const MINUTE_MS = Number(OVR.minuteMs) || 60_000;
+const AUTO_SEC_MS = Number(OVR.autoSecMs) || 1000; // 자동 시작의 1초 길이 (시험에서만 줄인다)
 const REJOIN_MS = Number(OVR.rejoinMs) || LIMITS.rejoinSeconds * 1000;
 const CLEANUP_MS = Number(OVR.cleanupMs) || 15_000;
 
@@ -288,6 +289,8 @@ function roomView(room, viewer = null) {
     settings: room.settings,
     qset: room.qset ? { title: room.qset.title, count: room.qset.questions.length } : null,
     recordCount: room.records.length,
+    // 자동 시작까지 남은 시간(ms). 0 = 예정 없음
+    autoLeft: room.autoAt || room.autoStartAt ? Math.max(1, (room.autoAt || room.autoStartAt) - now) : 0,
     ...(game
       ? {
           progress: { solved: room.solvedTotal, goal: goalOf(room) },
@@ -617,6 +620,7 @@ const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 function endGame(room, winner, reason) {
   if (room.over) return;
   room.over = { winner, reason };
+  room.autoAt = room.settings.autoNext > 0 ? Date.now() + room.settings.autoNext * AUTO_SEC_MS : 0;
   if (!isMafiaGame(room)) {
     // 잠귀신도 공부했다는 칭찬용: 잠귀신별 맞힌 퀴즈 수
     room.over.chaserSolved = [...room.players.values()].filter((p) => p.role === 'chaser').map((p) => ({ id: p.id, name: p.name, solved: p.solved }));
@@ -1102,8 +1106,14 @@ const handlers = {
         notebook: true, // 퀴즈 수첩
         chaserSpeed: CHASER_SPEED_DEFAULT, // 잠귀신 술래잡기: 잠귀신 속도 ('same'|'fast'|'very')
         tagCooldown: 0, // 잠귀신 술래잡기: 다시 재우기까지 쉬는 시간(초). 0 = 기본(안개 단계에 따라 6~12초)
+        noRepeat: false, // 지난 판 잠귀신(꿈도둑)은 이번 판에 무작위로 뽑지 않는다
+        autoNext: 0, // 판이 끝나고 이 초 뒤에 다음 판을 자동으로 시작한다. 0 = 끄기
+        autoMap: false, // 자동으로 시작할 때 맵을 무작위로 바꾼다
       },
-      pickedChasers: [], // 선생님이 몰래 정한 꿈도둑 (선생님에게만 보낸다. settings 에 넣지 않는다)
+      pickedChasers: [], // 선생님이 몰래 정한 잠귀신·꿈도둑 (선생님에게만 보낸다. settings 에 넣지 않는다)
+      lastChasers: [], // 지난 판에 잠귀신·꿈도둑이었던 학생 id
+      autoAt: 0, // 판이 끝난 뒤 대기방으로 돌아갈 때 (자동 시작)
+      autoStartAt: 0, // 대기방에서 다음 판을 시작할 때 (자동 시작)
       meetingsLeft: 0,
       marks: [], // 꿈에 빠진 자리
       sabo: { blackoutUntil: 0, lock: null, graceUntil: 0, readyAt: { blackout: 0, lock: 0 } },
@@ -1263,10 +1273,14 @@ const handlers = {
     if (typeof m.notebook === 'boolean') s.room.settings.notebook = m.notebook;
     if (typeof m.chaserSpeed === 'string' && Object.hasOwn(CHASER_SPEED, m.chaserSpeed)) s.room.settings.chaserSpeed = m.chaserSpeed;
     if (TAG_COOLDOWNS.includes(m.tagCooldown)) s.room.settings.tagCooldown = m.tagCooldown;
+    if (typeof m.noRepeat === 'boolean') s.room.settings.noRepeat = m.noRepeat;
+    if (AUTO_NEXT.includes(m.autoNext)) s.room.settings.autoNext = m.autoNext;
+    if (typeof m.autoMap === 'boolean') s.room.settings.autoMap = m.autoMap;
+    if (!s.room.settings.autoNext) s.room.autoStartAt = 0; // 자동 시작을 끄면 기다리던 시작도 취소
     broadcast(s.room);
   },
 
-  // 선생님: 꿈도둑 몰래 정하기 (대기방에서만). 목록은 선생님에게만 돌려준다.
+  // 선생님: 잠귀신·꿈도둑 몰래 정하기 (대기방에서만). 목록은 선생님에게만 돌려준다.
   pickChasers(ws, m) {
     const s = ws.session;
     if (!s || s.role !== 'teacher' || s.room.phase !== 'lobby') return;
@@ -1533,76 +1547,16 @@ const handlers = {
   start(ws) {
     const s = ws.session;
     if (!s || s.role !== 'teacher' || s.room.phase !== 'lobby') return;
-    const room = s.room;
-    if (room.players.size < LIMITS.minPlayers) {
-      return fail(ws, 'need_players', `학생이 ${LIMITS.minPlayers}명 이상 있어야 시작할 수 있어요.`);
-    }
-    if (!room.qset) return fail(ws, 'need_questions', '퀴즈 문제를 먼저 올려 주세요.');
-    const mode = room.settings.mode;
-    const map = maps.get(room.settings.map);
-    const now = Date.now();
-    let chasers = null;
-    if (mode === 'mafia') {
-      // 선생님이 몰래 정한 꿈도둑이 있으면 그 학생들만 (나간 학생은 빠진다)
-      room.pickedChasers = room.pickedChasers.filter((id) => room.players.has(id));
-      if (room.pickedChasers.length > maxChasers(mode, room.players.size)) {
-        return fail(ws, 'too_many_chasers', `꿈도둑이 너무 많아요. 지금 인원이면 ${maxChasers(mode, room.players.size)}명까지 정할 수 있어요.`);
-      }
-      if (room.pickedChasers.length) chasers = new Set(room.pickedChasers);
-    }
-    if (!chasers) {
-      // 잠귀신(꿈도둑) 뽑기: 인원에 맞춘 수만큼 무작위로
-      const order = shuffle([...room.players.keys()]);
-      chasers = new Set(order.slice(0, chaserCount(room.settings, order.length)));
-    }
-    let i = 0;
-    for (const p of room.players.values()) {
-      [p.x, p.y] = spawnPoint(map.data, i++, room.players.size);
-      p.f = 1;
-      p.m = 0;
-      p.movedAt = now;
-      p.rideUntil = 0;
-      initPlayerGame(p, chasers.has(p.id) ? 'chaser' : 'student', now, room);
-    }
-    // 꿈도둑을 찾아라 값 초기화
-    room.meetingsLeft = room.settings.meetings;
-    room.marks = [];
-    const graceUntil = now + MAFIA.sabotageGraceMs;
-    room.sabo = { blackoutUntil: 0, lock: null, graceUntil, readyAt: { blackout: graceUntil, lock: graceUntil } };
-    room.meeting = null;
-    room.pausedLeft = 0;
-    room.buttonReadyAt = now + MAFIA.buttonGraceMs;
-    room.totalMs = room.settings.minutes * MINUTE_MS;
-    room.endsAt = now + room.totalMs;
-    // 잠 안개 · 보급 (06 명세 12-4절)
-    room.fogPlan = planFog(room, map);
-    room.fogCur = room.fogPlan ? fogNow(room.fogPlan, 0) : null;
-    room.fogBroadcastAt = 0;
-    room.bonusTerminals = [];
-    room.crates = [];
-    room.crateSeq = 0;
-    room.dropIndex = 0;
-    room.lastDrop = new Set();
-    room.itemSeqI = 0;
-    room.devBusy = {}; // 줄 서는 장치(solo): 장치 id → 앞사람이 다 탈 때
-    room.teacherCratesKey = null;
-    room.tickAt = now;
-    room.solvedTotal = 0;
-    room.over = null;
-    room.records = [];
-    room.phase = 'game';
-    broadcast(room);
-    for (const p of room.players.values()) sendMe(room, p);
+    const err = startGame(s.room);
+    if (err) fail(ws, err[0], err[1]);
   },
 
   // 선생님: 게임 끝내고 대기방으로
   end(ws) {
     const s = ws.session;
     if (!s || s.role !== 'teacher' || s.room.phase !== 'game') return;
-    s.room.phase = 'lobby';
-    s.room.meeting = null;
-    s.room.crates = [];
-    s.room.devBusy = {};
+    toLobby(s.room);
+    s.room.autoStartAt = 0; // 선생님이 직접 대기방으로 가면 자동 시작은 이번에 하지 않는다
     broadcast(s.room);
   },
 
@@ -2050,11 +2004,118 @@ function worldTick(room, now, dt) {
   return changed;
 }
 
+// 게임 시작 (선생님이 누르거나, 자동 시작). 못 시작하면 [코드, 안내 글] 을 돌려준다.
+function startGame(room) {
+    room.autoAt = 0;
+    room.autoStartAt = 0;
+    if (room.players.size < LIMITS.minPlayers) {
+      return ['need_players', `학생이 ${LIMITS.minPlayers}명 이상 있어야 시작할 수 있어요.`];
+    }
+    if (!room.qset) return ['need_questions', '퀴즈 문제를 먼저 올려 주세요.'];
+    const mode = room.settings.mode;
+    const map = maps.get(room.settings.map);
+    const now = Date.now();
+    let chasers = null;
+    // 선생님이 몰래 정한 잠귀신·꿈도둑이 있으면 그 학생들만 (나간 학생은 빠진다)
+    room.pickedChasers = room.pickedChasers.filter((id) => room.players.has(id));
+    if (room.pickedChasers.length > maxChasers(mode, room.players.size)) {
+      const who = MODES.find((x) => x.id === mode).chaser;
+      return ['too_many_chasers', `${who}${josa(who, '이', '가')} 너무 많아요. 지금 인원이면 ${maxChasers(mode, room.players.size)}명까지 정할 수 있어요.`];
+    }
+    if (room.pickedChasers.length) {
+      chasers = new Set(room.pickedChasers);
+      if (room.settings.noRepeat) {
+        // "지난 판 잠귀신 빼기"를 켰으면 몰래 정한 것은 이번 한 판만 쓴다 (다음 판에 또 같은 학생이 되지 않게)
+        room.pickedChasers = [];
+        send(room.teacherWs, { t: 'picked', ids: [] });
+      }
+    }
+    if (!chasers) {
+      // 잠귀신(꿈도둑) 뽑기: 인원에 맞춘 수만큼 무작위로.
+      // "지난 판 잠귀신 빼기"를 켰으면 지난 판에 한 학생은 맨 뒤로 (남은 학생이 모자랄 때만 다시 뽑힌다)
+      let order = shuffle([...room.players.keys()]);
+      if (room.settings.noRepeat) {
+        const last = new Set(room.lastChasers);
+        order = [...order.filter((id) => !last.has(id)), ...order.filter((id) => last.has(id))];
+      }
+      chasers = new Set(order.slice(0, chaserCount(room.settings, order.length)));
+    }
+    room.lastChasers = [...chasers];
+    let i = 0;
+    for (const p of room.players.values()) {
+      [p.x, p.y] = spawnPoint(map.data, i++, room.players.size);
+      p.f = 1;
+      p.m = 0;
+      p.movedAt = now;
+      p.rideUntil = 0;
+      initPlayerGame(p, chasers.has(p.id) ? 'chaser' : 'student', now, room);
+    }
+    // 꿈도둑을 찾아라 값 초기화
+    room.meetingsLeft = room.settings.meetings;
+    room.marks = [];
+    const graceUntil = now + MAFIA.sabotageGraceMs;
+    room.sabo = { blackoutUntil: 0, lock: null, graceUntil, readyAt: { blackout: graceUntil, lock: graceUntil } };
+    room.meeting = null;
+    room.pausedLeft = 0;
+    room.buttonReadyAt = now + MAFIA.buttonGraceMs;
+    room.totalMs = room.settings.minutes * MINUTE_MS;
+    room.endsAt = now + room.totalMs;
+    // 잠 안개 · 보급 (06 명세 12-4절)
+    room.fogPlan = planFog(room, map);
+    room.fogCur = room.fogPlan ? fogNow(room.fogPlan, 0) : null;
+    room.fogBroadcastAt = 0;
+    room.bonusTerminals = [];
+    room.crates = [];
+    room.crateSeq = 0;
+    room.dropIndex = 0;
+    room.lastDrop = new Set();
+    room.itemSeqI = 0;
+    room.devBusy = {}; // 줄 서는 장치(solo): 장치 id → 앞사람이 다 탈 때
+    room.teacherCratesKey = null;
+    room.tickAt = now;
+    room.solvedTotal = 0;
+    room.over = null;
+    room.records = [];
+    room.phase = 'game';
+    broadcast(room);
+    for (const p of room.players.values()) sendMe(room, p);
+    return null;
+}
+
+// 게임을 끝내고 대기방으로
+function toLobby(room) {
+  room.phase = 'lobby';
+  room.meeting = null;
+  room.crates = [];
+  room.devBusy = {};
+  room.autoAt = 0;
+}
+
+
 // 게임 중인 방에 모든 학생의 위치를 1초에 여러 번 보낸다 + 시간이 흐르는 규칙을 처리한다
 const stateTick = setInterval(() => {
   for (const room of rooms.values()) {
-    if (room.phase !== 'game') continue;
     const now = Date.now();
+    // 자동 시작: 판이 끝나고 정한 초가 지나면 대기방으로 → 잠깐 뒤 다음 판
+    if (room.phase === 'game' && room.over && room.autoAt && now >= room.autoAt) {
+      toLobby(room);
+      if (room.settings.autoMap) {
+        const others = MAPS.filter((x) => x.id !== room.settings.map && maps.has(x.id));
+        if (others.length) room.settings.map = others[Math.floor(Math.random() * others.length)].id;
+      }
+      room.autoStartAt = now + AUTO_LOBBY_MS;
+      broadcast(room);
+      continue;
+    }
+    if (room.phase === 'lobby' && room.autoStartAt && now >= room.autoStartAt) {
+      const err = startGame(room);
+      if (err) {
+        fail(room.teacherWs, err[0], '자동 시작을 못 했어요. ' + err[1]);
+        broadcast(room);
+      }
+      continue;
+    }
+    if (room.phase !== 'game') continue;
     const dt = Math.min(500, Math.max(0, now - (room.tickAt || now)));
     room.tickAt = now;
     const imp = isMafiaGame(room);
