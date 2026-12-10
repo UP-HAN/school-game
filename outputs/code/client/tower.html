@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1f2a52">
+  <title>관제탑 · 한밤의 랜턴 대작전</title>
+  <!-- 관제탑: 선생님이 탭 하나에서 방을 최대 5개 만들고 바둑판으로 한꺼번에 본다 (outputs/08-spec-control-tower.md).
+       주소는 모두 상대 주소라 BASE_PATH(예: /lantern/tower.html) 아래에서도 그대로 동작한다. 동작은 tower.js -->
+  <link rel="preconnect" href="https://cdn.jsdelivr.net">
+  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./tower.css">
+</head>
+<body class="tower">
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <header class="tw-top">
+    <div class="tw-line">
+      <h1 class="tw-title">관제탑 <small>· 한밤의 랜턴 대작전</small></h1>
+      <button id="tw-add" class="btn primary small" type="button">+ 방 추가</button>
+      <button id="tw-startall" class="btn accent small" type="button">모두 시작</button>
+      <button id="tw-dots" class="btn small tw-toggle" type="button" aria-pressed="false">모든 방 위치 표시</button>
+      <span id="tw-count" class="tw-chip">방 0/5</span>
+      <label id="tw-pw-wrap" class="tw-pw" hidden>선생님 비밀번호
+        <input id="tw-pw" type="password" autocomplete="current-password">
+      </label>
+      <span class="grow"></span>
+      <a class="btn small ghost tw-back" href="./teacher/">선생님 첫 화면으로 (문제·설정 바꾸기)</a>
+    </div>
+    <p class="tw-sum"><span id="tw-example" class="tw-example" hidden>예시 문제로 열었어요 · </span><span id="tw-summary"></span></p>
+    <p id="tw-msg" class="create-msg tw-msg" role="alert" hidden></p>
+  </header>
+
+  <main id="tw-grid" class="tw-grid" data-n="0" aria-label="방 바둑판">
+    <section id="tw-empty" class="tw-empty card">
+      <h2>방을 만들어 볼까요?</h2>
+      <p class="sub">위쪽 <b>[+ 방 추가]</b>를 누르면 방이 하나 생겨요. 최대 5개까지, 이 화면 하나에서 모든 방을 함께 볼 수 있어요.</p>
+      <p class="hint">문제와 설정은 선생님 첫 화면에서 고른 것을 그대로 써요. 몰래 정하기·설정 바꾸기·퀴즈 리포트는 각 방의 [크게 보기]에서 해요.</p>
+    </section>
+  </main>
+
+  <!-- 크게 보기: 지금 선생님 화면(teacher/)을 그대로 띄워 그 방을 이어받는다 -->
+  <div id="tw-big" class="tw-big" hidden>
+    <div class="tw-big-bar">
+      <b id="tw-big-title">크게 보는 중</b>
+      <span class="hint">이 창에서 몰래 정하기·설정 바꾸기·퀴즈 리포트·이번 판 끝내기를 할 수 있어요.</span>
+      <span class="grow"></span>
+      <button id="tw-big-back" class="btn primary small" type="button">관제탑으로 돌아가기</button>
+    </div>
+    <div id="tw-big-frame" class="tw-big-frame"></div>
+  </div>
+
+  <script type="module" src="./tower.js"></script>
+</body>
+</html>

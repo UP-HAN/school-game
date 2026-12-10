@@ -797,6 +797,7 @@ body[data-role="teacher"] .home-card > #create-form { grid-column: auto; grid-ro
 .ts-bar { display: flex; align-items: flex-end; gap: 14px; flex-wrap: wrap; }
 .ts-bar .teacher-badge { margin: 0; padding: 6px 14px; border-radius: 999px; background: var(--moon); border: 3px solid var(--ink); font-size: .95rem; align-self: center; }
 .ts-pw { margin: 0; flex: 0 1 260px; color: var(--paper); }
+.ts-tower { align-self: center; display: inline-flex; align-items: center; text-decoration: none; } /* 관제탑(tower.html)으로 가는 버튼 */
 /* 큰 '방 만들기' 버튼: 컴퓨터·태블릿은 화면 오른쪽 위, 휴대폰은 아래에 고정 */
 .ts-create {
   position: fixed; z-index: 20; top: max(16px, var(--sat)); right: max(16px, var(--sar));

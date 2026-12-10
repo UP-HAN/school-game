@@ -1,0 +1,86 @@
+/* 관제탑(tower.html) 전용. 색·글꼴·버튼·카드는 style.css 의 것을 그대로 쓴다. */
+/* 화면(1920×1080 · 1366×768)에 세로 스크롤 없이 바둑판이 들어가게, 몸통을 화면 높이에 맞춘다 */
+html, body.tower { height: 100%; }
+body.tower { display: flex; flex-direction: column; min-height: 0; }
+body.tower.big-open { overflow: hidden; }
+.tower .grow { flex: 1; }
+
+/* 위쪽 막대 */
+.tw-top { flex: none; display: grid; gap: 6px; padding: 10px max(14px, var(--sar)) 8px max(14px, var(--sal)); background: rgba(27, 21, 56, .78); border-bottom: 4px solid var(--ink); }
+.tw-line { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.tw-title { margin: 0 6px 0 0; font-size: 1.5rem; color: var(--amber); text-shadow: 2px 2px 0 var(--ink); white-space: nowrap; }
+.tw-title small { font-size: .95rem; color: var(--paper); }
+.tw-top .btn.small { min-height: 42px; }
+.tw-toggle[aria-pressed="true"] { background: var(--sky); }
+.tw-chip { padding: 4px 12px; border-radius: 999px; background: var(--moon); border: 3px solid var(--ink); font-weight: 700; font-size: .95rem; white-space: nowrap; }
+.tw-pw { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--paper); font-size: .95rem; }
+.tw-pw input { margin: 0; min-height: 40px; width: 180px; font-size: 1rem; border-width: 3px; }
+.tw-back { color: var(--paper); text-decoration: none; display: inline-flex; align-items: center; }
+.tw-sum { margin: 0; color: var(--paper); font-size: .92rem; line-height: 1.4; }
+.tw-example { color: var(--amber); font-weight: 700; }
+.tw-msg { margin: 0; }
+
+/* 바둑판: 1개 = 한 칸 가득, 2개 = 가로 2칸, 3~4개 = 2×2, 5개 = 3×2 */
+.tw-grid { flex: 1; min-height: 0; display: grid; gap: 12px; padding: 12px max(12px, var(--sar)) max(12px, var(--sab)) max(12px, var(--sal)); grid-template-columns: 1fr; grid-template-rows: 1fr; }
+.tw-grid[data-n="2"] { grid-template-columns: 1fr 1fr; }
+.tw-grid[data-n="3"], .tw-grid[data-n="4"] { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }
+.tw-grid[data-n="5"] { grid-template-columns: 1fr 1fr 1fr; grid-template-rows: 1fr 1fr; }
+.tw-empty { align-self: center; justify-self: center; max-width: 620px; display: grid; gap: 10px; }
+.tw-empty h2 { font-size: 1.5rem; }
+
+/* 칸 하나 */
+.tw-cell { position: relative; min-width: 0; min-height: 0; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; overflow: hidden; border-radius: 18px; }
+.tw-head { display: flex; align-items: center; gap: 10px; flex: none; min-width: 0; }
+.tw-label { padding: 2px 10px; border-radius: 999px; background: var(--night2); color: var(--moon); border: 3px solid var(--ink); font-weight: 700; font-size: .95rem; white-space: nowrap; }
+.tw-code { font-size: clamp(1.6rem, 3.2vh, 2.4rem); letter-spacing: .08em; line-height: 1; }
+.tw-state { font-size: .9rem; color: var(--muted); font-weight: 700; white-space: nowrap; }
+.tw-cell[data-phase="game"] .tw-state { color: #b2492b; }
+.tw-tools { display: flex; gap: 6px; }
+.tw-cell .btn.small { min-height: 38px; padding: 2px 12px; font-size: .9rem; border-width: 3px; box-shadow: 3px 3px 0 var(--ink); }
+.tw-body { flex: 1; min-height: 0; display: flex; gap: 12px; }
+.tw-note { flex: none; margin: 0; padding: 4px 10px; border-radius: 10px; background: #ffe9e6; border: 2px solid var(--warn); color: #a32020; font-weight: 700; font-size: .88rem; line-height: 1.35; }
+
+/* 대기 칸 */
+.tw-lobby { align-items: stretch; }
+.tw-qr { flex: none; height: 100%; max-height: 260px; aspect-ratio: 1; display: grid; place-items: center; }
+.tw-qr canvas { width: 100%; height: 100%; border: 3px solid var(--ink); border-radius: 10px; image-rendering: pixelated; background: #fff; }
+.tw-side { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; overflow: auto; }
+.tw-side p { margin: 0; }
+.tw-pcount { font-size: 1.15rem; font-weight: 700; }
+.tw-names { font-size: .85rem; color: var(--muted); line-height: 1.35; overflow-wrap: anywhere; }
+.tw-maplabel { display: flex; align-items: center; gap: 6px; margin: 0; font-size: .9rem; font-weight: 700; }
+.tw-maplabel select { margin: 0; min-height: 36px; padding: 2px 8px; font-size: .92rem; border-width: 3px; width: auto; max-width: 100%; }
+.tw-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+.tw-why { font-size: .82rem; color: var(--muted); line-height: 1.3; }
+.tw-auto { font-size: 1.05rem; font-weight: 700; color: #b2492b; }
+
+/* 게임 중 칸 */
+.tw-game { flex-direction: column; gap: 6px; }
+.tw-mapbox { position: relative; flex: 1; min-height: 0; border: 3px solid var(--ink); border-radius: 12px; overflow: hidden; background: #1b1638; }
+.tw-mapcv { position: absolute; inset: 0; width: 100%; height: 100%; cursor: zoom-in; }
+.tw-hidden { position: absolute; right: 8px; top: 8px; padding: 2px 10px; border-radius: 999px; background: rgba(42, 33, 64, .82); color: var(--paper); font-size: .8rem; font-weight: 700; pointer-events: none; }
+.tw-over { position: absolute; left: 0; right: 0; top: 0; display: grid; gap: 2px; justify-items: center; padding: 8px 10px; background: rgba(42, 33, 64, .88); color: var(--paper); text-align: center; pointer-events: none; }
+.tw-over-text { font-size: clamp(1rem, 2.2vh, 1.4rem); color: var(--amber); }
+.tw-over-auto { font-size: .88rem; }
+.tw-nums { flex: none; margin: 0; display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: .95rem; font-weight: 700; }
+.tw-dawn { color: #b2492b; }
+
+/* 덮개: 다시 연결 중 · 크게 보는 중 · 방이 닫힘 */
+.tw-cover { position: absolute; inset: 52px 0 0 0; display: grid; place-content: center; justify-items: center; gap: 8px; padding: 12px; text-align: center; background: rgba(255, 246, 229, .86); font-size: 1.15rem; }
+.tw-cell.is-off .tw-head { opacity: .75; }
+
+/* 크게 보기 창 */
+.tw-big { position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; background: var(--night1); }
+.tw-big-bar { flex: none; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 8px 14px; background: var(--paper); border-bottom: 4px solid var(--ink); }
+.tw-big-bar b { font-size: 1.15rem; }
+.tw-big-frame { flex: 1; min-height: 0; }
+.tw-big-frame iframe { display: block; width: 100%; height: 100%; border: 0; }
+
+/* 좁은 화면(900px 미만): 한 줄에 하나씩 세로로 (스크롤) */
+@media (max-width: 899px) {
+  html, body.tower { height: auto; }
+  .tw-grid, .tw-grid[data-n] { grid-template-columns: 1fr; grid-template-rows: none; grid-auto-rows: minmax(420px, auto); }
+  .tw-lobby { flex-direction: column; }
+  .tw-qr { height: 200px; max-height: none; align-self: center; }
+  .tw-game .tw-mapbox { min-height: 300px; }
+}
