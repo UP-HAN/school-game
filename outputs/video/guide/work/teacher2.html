@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>한밤의 랜턴 대작전 — 선생님용 안내</title>
+<link href="https://fonts.googleapis.com/css2?family=Jua&display=block" rel="stylesheet">
+<link rel="stylesheet" href="video.css">
+<style>
+  /* 선생님 편 전용: 오른쪽 안내 카드(노트) · 캡처 가림 조각 · 선생님 추천 스티커 */
+  .tnote { position: absolute; left: 1345px; width: 520px; padding: 18px 26px 16px; border-radius: 26px; transform-origin: 0 50%; }
+  .tnote .h { font: 400 40px/1.2 'Jua'; color: var(--ink); }
+  .tnote .h b { color: var(--violet); font-weight: 400; }
+  .tnote .s { font-size: 27px; font-weight: 800; color: #5d5478; margin-top: 6px; line-height: 1.3; word-break: keep-all; }
+  .tnote .s.url { font-size: 29px; color: var(--ink); letter-spacing: -.5px; }
+  .tnote.on { box-shadow: 8px 8px 0 var(--ink), 0 0 0 6px var(--lantern), 0 0 40px rgba(255, 194, 71, .6); }
+  .patch { position: absolute; overflow: hidden; display: flex; align-items: center; justify-content: center; white-space: nowrap; }
+  .tip { position: absolute; padding: 14px 30px 10px; border-radius: 22px; font: 400 40px 'Jua'; color: var(--ink); background: var(--lantern);
+    border: 5px solid var(--ink); box-shadow: 6px 6px 0 var(--ink); white-space: nowrap; z-index: 5; }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<script src="lib.js"></script>
+<script src="teacher_qr.js"></script>
+<script>
+// 선생님용 안내 영상 v2 (약 2분, mood=teacher 112 BPM) — v1(teacher.html)의 Q.tshot·Q.guideCard 를 그대로 쓰고 새 기능 장면을 더함. 장면표: teacher-v2-storyboard.md
+// 핵심: "문제만 넣으면 준비 끝. 퀴즈와 게임을 섞어 단원 정리를 아주 쉽게."
+// 부품은 lib.js 의 Q.* 를 쓰고, 이 편에만 필요한 것(Q.tshot)은 아래에 따로 만든다 (lib.js 는 고치지 않음).
+const { mk, pop, text, P, lerp, clamp, TOK, LIN, OUT, F1, ROOT } = MG;
+const ILL = '@art/illust/';
+const STUDENT_URL = 'lab.ches.es.kr/lantern', TEACHER_URL = 'lab.ches.es.kr/lantern/teacher';
+
+// ───────────── 캡처 화면 한 장면: 노트북 + 카메라 + 고리·말풍선 + 오른쪽 안내 카드 ─────────────
+// 좌표는 모두 캡처 원본 픽셀(1600×900)로 적는다. cam = [배율, cx, cy] (0~1) — 그 카메라일 때의 화면 위치로 바꿔 준다.
+const IW = 1600, IH = 900;
+const DEV = { x: 90, y: 180, w: 1180 }; DEV.h = Math.round(DEV.w * 9 / 16);
+const SX = DEV.x + 18, SY = DEV.y + 18; // 노트북 화면 왼쪽 위 (틀 두께 18)
+function pt(px, py, cam) {
+  const [z, cx, cy] = cam, W = DEV.w, H = DEV.h, w = W * z, h = H * z;
+  const tx = clamp(W / 2 - cx * w, W - w, 0), ty = clamp(H / 2 - cy * h, H - h, 0);
+  return [SX + tx + px / IW * w, SY + ty + py / IH * h];
+}
+// 고리: 원본 사각형 → 무대 사각형 (+여백)
+const ringOf = (r, cam, at, out, pad = 12) => { const [a, b] = pt(r[0], r[1], cam), [c, d] = pt(r[2], r[3], cam); return { x: a - pad, y: b - pad, w: c - a + pad * 2, h: d - b + pad * 2, at, out, br: 22 }; };
+// 말풍선: 꼬리 끝이 (px,py) 를 가리키도록. tx = 말풍선 왼쪽에서 꼬리까지 거리
+const callOf = (t, p, cam, at, out, tx = 60) => { const [x, y] = pt(p[0], p[1], cam); return { t, x: x - tx - 15, y: y - 128, at, out, tx }; };
+
+// o: { img, img2, swap, path, path2, enter, head:{t, style, mark}, notes:[[at, 제목html, 작은글html, cls]], rings, callouts, chips,
+//      patches:[{img:1|2, r:[x0,y0,x1,y1], clone:[dx,dy], html, css}] }
+Q.tshot = (el, o) => {
+  const r = Q.device(el, { device: 'laptop', x: DEV.x, y: DEV.y, w: DEV.w, img: o.img, img2: o.img2, swap: o.swap, path: o.path, path2: o.path2,
+    enter: o.enter, rings: o.rings, callouts: o.callouts, chips: o.chips, caps: o.caps });
+  // 캡처 가림 조각: 그림 래퍼 안에 넣어 카메라와 함께 움직인다
+  const pics = el.querySelectorAll('.dev .scr > .pic'), k = DEV.w / IW;
+  (o.patches || []).forEach(p => {
+    const host = pics[(p.img || 1) - 1], src = p.img === 2 ? o.img2 : o.img;
+    const [x0, y0, x1, y1] = p.r;
+    const e = mk('div', 'patch', host, p.html || '', { left: x0 * k + 'px', top: y0 * k + 'px', width: (x1 - x0) * k + 'px', height: (y1 - y0) * k + 'px' });
+    if (p.clone) { e.style.backgroundImage = `url(${ROOT.shots}${src})`; e.style.backgroundSize = `${DEV.w}px ${DEV.h}px`; e.style.backgroundPosition = `${-(x0 + p.clone[0]) * k}px ${-(y0 + p.clone[1]) * k}px`; }
+    if (p.css) Object.assign(e.style, p.css);
+    // QR: 흰 바탕 + 벡터(SVG) 칸이라 카메라로 확대해도 흐려지지 않는다. quiet = 둘레 흰 여백(칸 수)
+    if (p.qr) {
+      const M = p.qr, n = M.length, q = p.quiet ?? 2.6, V = n + q * 2;
+      let d = ''; M.forEach((row, y) => [...row].forEach((c, x) => { if (c === '1') d += `M${x + q} ${y + q}h1v1h-1z`; }));
+      e.style.background = '#fff';
+      e.innerHTML = `<svg viewBox="0 0 ${V} ${V}" width="100%" height="100%" shape-rendering="crispEdges" style="display:block"><path d="${d}" fill="#000"/></svg>`;
+    }
+  });
+  const H = o.head ? text(el, o.head.t, { style: o.head.style || 'mask', x: 92, y: 46, size: 66, at: o.head.at ?? 0.15, align: 'left', mark: o.head.mark, markColor: 'var(--lantern)' }) : null;
+  const N = (o.notes || []).map(([at, h, s, cls], i) => ({ at, e: mk('div', 'tnote paper', el, `<div class="h">${h}</div>${s ? `<div class="s ${cls || ''}">${s}</div>` : ''}`, { top: (o.noteY ?? 200) + i * (o.noteGap ?? 158) + 'px' }) }));
+  const s0 = r.seek;
+  r.seek = lt => {
+    s0(lt); if (H) H.seek(lt);
+    N.forEach((n, i) => {
+      pop(n.e, lt, n.at, { dx: 140, dy: 0, s0: 0.9 });
+      const next = N[i + 1] ? N[i + 1].at : 1e9, cur = lt >= n.at && lt < next;
+      n.e.classList.toggle('on', cur);
+      if (lt >= next) n.e.style.opacity = +n.e.style.opacity * lerp(1, 0.55, P(lt, next, TOK.fade, LIN));
+    });
+  };
+  r.events = [...r.events, ...(H ? H.events : []), ...N.map(n => [n.at, 'tick'])];
+  return r;
+};
+
+// ───────────── 규칙 설명은 학생용 영상으로: 안내 페이지(guide.html) 모양 그래픽 ─────────────
+// 탭 이름은 client/guide.html 그대로 (🏮 소개 · 👩‍🏫 선생님용 · 🧒 학생용). o: { url, tabAt, playAt }
+Q.guideCard = (el, o) => {
+  const BX = 360, BY = 250, BW = 1200, BH = 600;
+  const win = mk('div', 'paper', el, null, { position: 'absolute', left: BX + 'px', top: BY + 'px', width: BW + 'px', height: BH + 'px', borderRadius: '30px', overflow: 'hidden' });
+  const bar = mk('div', null, win, null, { position: 'absolute', left: 0, right: 0, top: 0, height: '86px', background: '#efe4cc', borderBottom: '4px solid var(--ink)', display: 'flex', alignItems: 'center', gap: '14px', padding: '0 28px' });
+  ['#ff6b6b', '#ffc247', '#7fe0c4'].forEach(c => mk('i', null, bar, null, { width: '22px', height: '22px', borderRadius: '50%', background: c, border: '3px solid var(--ink)', display: 'block' }));
+  mk('div', null, bar, `🔒 ${o.url}`, { marginLeft: '20px', flex: '1', padding: '10px 26px', borderRadius: '999px', background: '#fff', border: '3px solid var(--ink)', font: '800 36px/1.2 Pretendard, "Malgun Gothic", sans-serif', color: 'var(--ink)' });
+  const tabsRow = mk('div', null, win, null, { position: 'absolute', left: 0, right: 0, top: '120px', display: 'flex', justifyContent: 'center', gap: '22px' });
+  const TABS = ['🏮 소개', '👩‍🏫 선생님용', '🧒 학생용'];
+  const tabs = TABS.map(t => mk('div', 'jua', tabsRow, t, { padding: '12px 34px 8px', borderRadius: '999px', border: '4px solid var(--ink)', background: '#fff', fontSize: '40px', color: 'var(--ink)', boxShadow: '5px 5px 0 var(--ink)' }));
+  const player = mk('div', null, win, null, { position: 'absolute', left: '200px', top: '230px', width: '800px', height: '330px', borderRadius: '22px', background: 'linear-gradient(160deg, #2b2163, #0b0a24)', border: '4px solid var(--ink)', overflow: 'hidden' });
+  const ptitle = mk('div', 'jua', player, '🧒 학생용 사용법 영상', { position: 'absolute', left: 0, right: 0, top: '34px', textAlign: 'center', fontSize: '44px', color: '#fff' });
+  const play = mk('div', null, player, '', { position: 'absolute', left: '340px', top: '115px', width: '120px', height: '120px', borderRadius: '50%', background: 'var(--lantern)', border: '5px solid var(--ink)', boxShadow: '0 0 40px rgba(255,194,71,.6)' });
+  mk('div', null, play, '', { position: 'absolute', left: '44px', top: '30px', width: 0, height: 0, borderTop: '28px solid transparent', borderBottom: '28px solid transparent', borderLeft: '44px solid var(--ink)' });
+  const prog = mk('div', null, player, null, { position: 'absolute', left: '40px', right: '40px', bottom: '34px', height: '14px', borderRadius: '7px', background: 'rgba(255,255,255,.18)' });
+  const fill = mk('div', null, prog, null, { position: 'absolute', left: 0, top: 0, bottom: 0, width: '100%', borderRadius: '7px', background: 'var(--lantern)', transformOrigin: '0 50%' });
+  const ring = mk('div', 'ring', el, null, {});
+  const hand = mk('div', null, el, '👆', { position: 'absolute', left: 0, top: 0, fontSize: '96px', filter: 'drop-shadow(0 8px 10px rgba(0,0,0,.4))' });
+  const TA = o.tabAt ?? 1.7, PA = o.playAt ?? 3.0;
+  return {
+    seek(lt) {
+      pop(win, lt, 0.05, { dy: 220, s0: 0.9, e: MG.F2, d: TOK.moveSlow });
+      tabs.forEach((t, i) => { pop(t, lt, 0.5 + i * TOK.stag, { dy: 30, s0: 0.7 }); });
+      const sel = P(lt, TA, TOK.fade, LIN);
+      tabs[2].style.background = sel > 0.5 ? 'var(--lantern)' : '#fff';
+      if (lt > TA) tabs[2].style.transform += ` scale(${lerp(0.9, 1.08, P(lt, TA, TOK.moveFast, F1))})`;
+      // 고리: 학생용 탭 둘레 (탭 위치를 재서 맞춘다)
+      const r = tabs[2].getBoundingClientRect(), sr = el.getBoundingClientRect(), k = (sr.width / 1920) || 1; // 장면 자신 기준(전환 중 이동에도 맞게)
+      Object.assign(ring.style, { left: (r.left - sr.left) / k - 16 + 'px', top: (r.top - sr.top) / k - 16 + 'px', width: r.width / k + 32 + 'px', height: r.height / k + 32 + 'px', borderRadius: '999px' });
+      pop(ring, lt, TA + 0.15, { dy: 0, s0: 1.35 });
+      // 손가락: 학생용 탭 → 재생 버튼
+      const tx = (r.left - sr.left) / k + 60, ty = (r.top - sr.top) / k + 30, px2 = BX + 200 + 400, py2 = BY + 230 + 175;
+      const m1 = P(lt, TA - 0.6, TOK.move, MG.IO), m2 = P(lt, PA - 0.6, TOK.move, MG.IO);
+      hand.style.opacity = P(lt, TA - 0.6, TOK.fade, LIN) * (1 - P(lt, PA + 0.5, TOK.fade, LIN));
+      hand.style.transform = `translate(${lerp(lerp(1700, tx, m1), px2, m2)}px, ${lerp(lerp(900, ty, m1), py2, m2)}px) scale(${(lt > TA && lt < TA + 0.12) || (lt > PA && lt < PA + 0.12) ? 0.86 : 1})`;
+      pop(player, lt, TA + 0.35, { dy: 60, s0: 0.85 });
+      pop(ptitle, lt, TA + 0.55, { dy: 20, s0: 0.9 });
+      play.style.transform = `scale(${lt < PA ? 1 + 0.06 * Math.sin(lt * 6) : lerp(1, 0.6, P(lt, PA, TOK.fade, LIN))})`;
+      play.style.opacity = 1 - P(lt, PA + 0.1, TOK.fade, LIN);
+      fill.style.transform = `scaleX(${P(lt, PA, 6, LIN)})`;
+    },
+    events: [[0.05, 'swish'], [0.5, 'tick'], [0.6, 'tick'], [0.7, 'tick'], [TA, 'click'], [TA + 0.15, 'sparkle'], [TA + 0.35, 'pop'], [PA, 'click']],
+    caps: o.caps || [],
+  };
+};
+
+// ───────────── 장면 ─────────────
+const MODES = {
+  left: { icon: '👻', title: '잠귀신 술래잡기', line: '도망치고 구해 주는 술래잡기',
+    items: ['술래(잠귀신)는 모두가 알아요', '잡히면 친구가 꾹 눌러 깨워 줘요', '잠 안개가 점점 좁혀 와요', '퀴즈로 랜턴 켜기 → 새벽빛 100%'] },
+  right: { icon: '🕵️', title: '꿈도둑을 찾아라', line: '의심하고 추리하는 범인 찾기',
+    items: ['꿈도둑이 누군지 아무도 몰라요', '회의 종 → 모닥불 회의 → 투표', '퀴즈로 랜턴 켜기는 똑같이', '꿈도둑을 모두 찾으면 승리'] },
+};
+
+// 카메라 (장면별) — 좌표는 shots/v2_rects.json (1600×900) 에서 잼
+const V = 'v2_';
+const C_BTN = [2.0, 0.35, 0.3], C_ROWS = [1.45, 0.55, 0.62];
+const C_QL1 = [1.6, 0.37, 0.45], C_QL2 = [1.5, 0.55, 0.45], C_QL3 = [2.2, 0.92, 0.08];
+const C_MODE = [1.7, 0.5, 0.14], C_MAPS = [1.15, 0.5, 0.62];
+const C_AUTO = [1.5, 0.5, 0.68], C_OVER = [1.6, 0.5, 0.5];
+const C_ROOM = [2.0, 0.33, 0.24], C_KIDS = [1.4, 0.5, 0.78];
+const C_PICK = [1.7, 0.67, 0.4];
+const C_SIDE = [2.0, 0.12, 0.82], C_MENU = [2.2, 0.92, 0.12];
+const C_DLG = [1.8, 0.5, 0.3], C_DLG2 = [1.8, 0.5, 0.75], C_LINE = [2.0, 0.88, 0.2];
+const C_HEAD = [1.8, 0.42, 0.12], C_RROWS = [1.6, 0.5, 0.35];
+const C_TWTOP = [2.0, 0.2, 0.05], C_TWC3 = [1.6, 0.3, 0.78], C_TWG = [1.8, 0.25, 0.45];
+const C_BIGB = [1.9, 0.85, 0.05];
+const QR = (r) => ({ r, qr: window.TEACHER_QR, quiet: 2.6 });
+
+const SCENES = [
+  // 1. 오프닝
+  { name: '오프닝: 문제만 넣으면 준비 끝', bars: 2.5, bg: 'deep', thumbs: [3.0, 4.9],
+    build: el => {
+      const r = Q.logo(el, { bg: '@art/../code/client/art/bg-landing.jpg', litAt: 0.7, ty: 300, tag: '선생님을 위한 사용 안내', sub: '문제만 넣으면 준비 끝!' });
+      const L2 = text(el, [['퀴즈', { c: 'var(--lantern)', s: 70 }], ['+', { s: 56 }], ['게임으로', { c: 'var(--mint)', s: 70 }], ['단원 정리를', { s: 56 }], ['아주 쉽게', { s: 64, c: 'var(--lantern)' }]], { style: 'glow', y: 690, size: 60, at: 2.9 });
+      const s0 = r.seek; r.seek = lt => { s0(lt); L2.seek(lt); }; r.events = [...r.events, ...L2.events];
+      return r;
+    } },
+  // 2. 새로 생긴 기능 한눈에
+  { name: '새로 생긴 기능 한눈에', bars: 3, bg: 'violet', trans: 'flip', thumbs: [2.4, 5.6],
+    build: el => Q.tiles(el, { title: [['선생님 기능이', { s: 70 }], ['더 늘었어요', { s: 88, c: 'var(--lantern)' }]], titleStyle: 'marker', at: 0.6, step: 0.32, y: 330,
+      tiles: [['🗼', '관제탑', '방 여러 개를<br>한 화면에서'], ['🔁', '다음 판 자동', '자동 시작 · 맵 무작위<br>다음 판 설정'], ['📂', '내 문제 목록', '판마다 다른<br>문제 세트'], ['🟢', '딴짓 표시', '다른 화면 보는<br>학생을 점으로']],
+      caps: [[2.0, 6.2, '기본 사용법에 <b>새 기능</b>까지, 한 번에 알려 드려요']] }) },
+  // 3. 두 모드 비교 + 선생님 추천
+  { name: '모드 2개 비교', bars: 4, section: 'build', trans: 'slide', thumbs: [3.2, 5.0, 7.6],
+    build: el => {
+      const r = Q.modeSplit(el, { ...MODES, itemsAt: 0.8, itemStep: 0.36, focus: [{ at: 3.4, side: 'left' }, { at: 6.0, side: 'right' }],
+        caps: [[0.4, 3.35, '모드는 두 가지 — <b>차이</b>를 한눈에 볼까요?'],
+          [3.4, 5.95, '<b>잠귀신 술래잡기</b>: 규칙이 쉬워 <b>처음 · 저학년</b>에 좋아요'],
+          [6.0, 8.4, '<em>꿈도둑을 찾아라</em>: 회의로 토론해서 <em>익숙해진 뒤</em>에 좋아요']] });
+      const tL = mk('div', 'tip', el, '👩‍🏫 처음 · 저학년 추천', { left: '470px', top: '170px' });
+      const tR = mk('div', 'tip', el, '👩‍🏫 익숙해진 뒤 추천', { left: '1010px', top: '70px', background: 'var(--mint)' });
+      const s0 = r.seek; r.seek = lt => { s0(lt); pop(tL, lt, 3.6, { out: 5.8, dy: -40, r0: -8, r: -3 }); pop(tR, lt, 6.2, { dy: -40, r0: 8, r: 3 }); };
+      r.events = [...r.events, [3.6, 'pop2'], [6.2, 'pop2']];
+      return r;
+    } },
+  // 4. 규칙 설명은 학생용 영상으로
+  { name: '규칙은 학생용 영상으로', bars: 2.5, bg: 'violet', trans: 'push', thumbs: [2.2, 4.8],
+    build: el => {
+      const T = text(el, [['규칙 설명은', { s: 70 }], ['학생용 영상으로!', { s: 92, c: 'var(--lantern)' }]], { style: 'type', y: 70, size: 72, at: 0.15, cps: 20 });
+      const r = Q.guideCard(el, { url: 'lab.ches.es.kr/lantern/guide.html', tabAt: 1.5, playAt: 2.6,
+        caps: [[0.3, 2.6, '규칙은 <b>짧은 학생용 영상</b>이 아이들에게 알려 줘요'], [2.65, 5.2, '시작 전에 안내 페이지의 <em>학생용</em> 탭 영상을 틀어 주세요']] });
+      const s0 = r.seek; r.seek = lt => { s0(lt); T.seek(lt); }; r.events = [...r.events, ...T.events];
+      return r;
+    } },
+  // 5. ① 문제 넣기
+  { name: '① 문제 넣기', bars: 3, trans: 'door', thumbs: [1.2, 3.6, 5.8],
+    build: el => Q.tshot(el, { img: V + 'home.png', enter: 'rise',
+      head: { t: [['①', { c: 'var(--lantern)', s: 76 }], ['문제 넣기', {}]], style: 'mask' },
+      path: [[0, 1, 0.5, 0.5], [1.3, ...C_BTN], [4.4, ...C_BTN], [5.1, ...C_ROWS]],
+      notes: [[0.4, '🔗 선생님 주소로 들어가요', TEACHER_URL, 'url'], [1.8, '<b>엑셀 올리기</b>', '빈 양식에 적어 한 번에'], [3.2, '<b>문제 은행</b> · <b>AI 요청문</b>', '만들어 둔 세트 · AI로 만들기'], [4.6, '종류는 저절로 정해져요', '정답만 → 주관식<br>오답까지 → 4지선다']],
+      rings: [ringOf([424, 220, 665, 264], C_BTN, 1.9, 3.1), ringOf([290, 220, 414, 264], C_BTN, 3.3, 4.35), ringOf([675, 220, 810, 264], C_BTN, 3.3, 4.35)],
+      callouts: [callOf('빈 양식 → 엑셀 올리기', [545, 218], C_BTN, 2.0, 3.1, 60)],
+      caps: [[0.3, 1.8, '선생님 주소로 들어가면 바로 <b>수업 준비</b> 화면이에요'], [1.85, 4.45, '<b>빈 양식</b>에 적어 <b>엑셀 올리기</b> — 문제 은행·AI 요청문도 있어요'], [4.5, 6.3, '정답만 쓰면 <em>주관식</em>, 오답까지 쓰면 <b>4지선다</b>']] }) },
+  // 6. 내 문제 목록 · 판마다 문제 바꾸기 (새)
+  { name: '내 문제 목록 · 판마다 바꾸기', bars: 4, trans: 'push', thumbs: [2.0, 5.0, 7.8],
+    build: el => Q.tshot(el, { img: V + 'qlib.png', enter: 'right',
+      head: { t: [['📂', { s: 60 }], ['내 문제 목록', { c: 'var(--lantern)' }], ['새 기능', { s: 44, c: 'var(--mint)' }]], style: 'type', at: 0.1 },
+      path: [[0, 1, 0.5, 0.5], [1.0, ...C_QL1], [3.0, ...C_QL1], [3.6, ...C_QL2], [6.2, ...C_QL2], [6.8, ...C_QL3]],
+      notes: [[0.4, '<b>세트를 여러 개</b> 담아요', '엑셀 여러 개 · 문제 은행 · 편집 중 문제'], [3.4, '<b>체크</b> + <b>판마다 바꾸기</b>', '순서대로 / 무작위'], [6.4, '판이 끝날 때마다', '<b>다른 문제 세트</b>로 바뀌어요']],
+      rings: [ringOf([309, 362, 881, 406], C_QL1, 1.2, 3.0, 8), ringOf([309, 416, 360, 614], C_QL2, 3.8, 5.0, 6), ringOf([1035, 255, 1291, 299], C_QL2, 4.4, 6.2, 8), ringOf([1373, 16, 1584, 99], C_QL3, 6.9, null, 8)],
+      callouts: [callOf('여러 세트를 한 번에 담기', [595, 362], C_QL1, 1.3, 3.0, 60), callOf('판마다 문제 바꾸기', [1150, 255], C_QL2, 4.5, 6.2, 300)],
+      caps: [[0.3, 3.3, '<b>내 문제 목록</b>에 문제 세트를 여러 개 담아 두고'], [3.35, 6.25, '<b>체크</b>한 뒤 <b>판마다 문제 바꾸기</b>를 켜면'], [6.3, 8.4, '판이 끝날 때마다 <em>다른 세트</em>로 바뀌어요']] }) },
+  // 7. ② 모드 · 맵
+  { name: '② 모드 · 맵 고르기', bars: 2.5, trans: 'fog', thumbs: [1.6, 4.4],
+    build: el => Q.tshot(el, { img: V + 'modes.png', enter: 'left',
+      head: { t: [['②', { c: 'var(--lantern)', s: 76 }], ['모드', {}], ['·', {}], ['맵', { c: 'var(--mint)' }]], style: 'wobble' },
+      path: [[0, 1, 0.5, 0.5], [0.9, ...C_MODE], [2.6, ...C_MODE], [3.2, ...C_MAPS]],
+      notes: [[0.4, '✔ <b>놀이 방법</b> 고르기', '잠귀신 술래잡기 / 꿈도둑을 찾아라'], [2.7, '✔ <b>맵</b> 고르기', '맵 5곳 중 하나']],
+      rings: [ringOf([290, 70, 1310, 199], C_MODE, 1.0, 2.55, 8)],
+      caps: [[0.3, 2.6, '② <b>놀이 방법</b>을 고르고'], [2.65, 5.2, '<b>맵</b>을 골라요 (제한 시간·랜턴 수는 자세히 설정에서)']] }) },
+  // 8. 끝나면 자동 시작 (새)
+  { name: '끝나면 자동 시작', bars: 4, trans: 'push', thumbs: [1.6, 4.6, 7.4],
+    build: el => Q.tshot(el, { img: V + 'auto.png', img2: V + 'over_auto.png', swap: 5.6, enter: 'rise',
+      head: { t: [['끝나면', { s: 58 }], ['자동 시작', { c: 'var(--lantern)', s: 74 }], ['새 기능', { s: 44, c: 'var(--mint)' }]], style: 'glow' },
+      path: [[0, 1, 0.5, 0.5], [1.0, ...C_AUTO]], path2: [[0, 1, 0.5, 0.5], [5.6, 1, 0.5, 0.5], [6.3, ...C_OVER]],
+      notes: [[0.4, '✔ <b>끝나면 자동 시작</b>', '15 · 20 · 30 · 60초 뒤'], [2.3, '✔ <b>맵 무작위</b>', '자동 시작 때마다 새 맵'], [3.8, '✔ <b>지난 판 잠귀신 빼기</b>', '같은 아이만 술래가 되지 않게'], [5.8, '결과 창에 남은 초', '멈추려면 [이번 판 끝내기]']],
+      rings: [ringOf([1067, 563, 1310, 611], C_AUTO, 1.1, 2.2, 8), ringOf([290, 623, 520, 675], C_AUTO, 2.4, 3.7, 8), ringOf([549, 623, 792, 675], C_AUTO, 3.9, 5.45, 8), ringOf([524, 487, 1076, 534], C_OVER, 6.5, null, 8)],
+      caps: [[0.3, 2.3, '판이 끝나고 정한 시간이 지나면 <b>다음 판이 저절로</b> 시작돼요'], [2.35, 5.55, '<b>맵 무작위</b>, <b>지난 판 잠귀신 빼기</b>도 함께 켤 수 있어요'], [5.6, 8.4, '결과 창에 <em>○초 뒤 다음 판</em>이 보여요']] }) },
+  // 9. ③ 방 열기
+  { name: '③ 방 열기 (번호 · QR)', bars: 3, trans: 'lantern', tx: 560, ty: 330, thumbs: [2.0, 3.0, 5.4],
+    build: el => Q.tshot(el, { img: V + 'lobby.png', enter: 'drop',
+      head: { t: [['③', { c: 'var(--lantern)', s: 76 }], ['방 번호', {}], ['띄우기', { s: 56 }]], style: 'pop' },
+      path: [[0, 1, 0.5, 0.5], [1.0, ...C_ROOM], [3.9, ...C_KIDS]],
+      patches: [
+        // 시험 주소(127.0.0.1…) 줄 → 같은 카드의 빈 곳으로 덮고 학생 주소 글자
+        { r: [286, 276, 520, 300], clone: [0, -40], html: STUDENT_URL, css: { font: '800 12.5px/1 Pretendard, "Malgun Gothic", sans-serif', color: '#2a2140' } },
+        // QR(시험 주소) → 학생 주소 QR
+        QR([545, 197, 755, 407]),
+      ],
+      notes: [[0.5, '<b>방 번호 4자리</b>', '방 만들기를 누르면 생겨요'], [2.1, '<b>초대 주소 · QR코드</b>', '카메라로 찍으면 바로 들어와요'], [4.2, '학생 주소', STUDENT_URL, 'url'], [5.2, '모두 모이면 <b>게임 시작</b>!']],
+      callouts: [callOf('방 번호 4자리', [470, 70], C_ROOM, 1.5, 2.3), callOf('QR코드로 바로 입장', [650, 192], C_ROOM, 2.4, 3.8)],
+      rings: [ringOf([536, 188, 764, 416], C_ROOM, 2.4, 3.8, 8)],
+      chips: [{ t: '🙋 들어온 학생이 여기 떠요', ...(([x, y]) => ({ x: x - 20, y: y - 90 }))(pt(270, 548, C_KIDS)), at: 4.6 }],
+      caps: [[0.3, 2.3, '③ <b>방 만들기</b>를 누르면 방 번호가 생겨요'], [2.35, 4.3, '화면에 띄우면 학생은 <b>번호</b>나 <em>QR코드</em>로 들어와요'], [4.35, 6.3, '모두 모이면 <b>게임 시작</b>!']] }) },
+  // 10. 잠귀신 몰래 정하기 (새)
+  { name: '잠귀신 몰래 정하기', bars: 3.5, trans: 'slide', thumbs: [1.6, 3.4, 5.4],
+    build: el => Q.tshot(el, { img: V + 'secret.png', enter: 'left',
+      head: { t: [['잠귀신', {}], ['몰래 정하기', { c: 'var(--lantern)' }], ['새 기능', { s: 44, c: 'var(--mint)' }]], style: 'mask' },
+      path: [[0, 1, 0.5, 0.5], [1.0, ...C_PICK]],
+      notes: [[0.4, '대기방 <b>설정 바꾸기</b>', '→ 몰래 정하기 열기'], [2.2, '<b>체크한 학생</b>이 잠귀신', '아무도 안 고르면 무작위'], [4.4, '✔ <b>지난 판 잠귀신 빼기</b>', '몰래 정한 것은 그 한 판만'], [5.9, '📺 TV에 띄울 때는', '목록을 <b>닫아</b> 두세요']],
+      rings: [ringOf([849, 194, 1044, 242], C_PICK, 1.1, 2.15, 8), ringOf([849, 387, 1060, 431], C_PICK, 2.3, 4.3, 6), ringOf([849, 136, 1150, 164], C_PICK, 4.5, 5.85, 8)],
+      callouts: [callOf('구름이를 몰래 잠귀신으로', [960, 390], C_PICK, 2.4, 4.3, 60)],
+      caps: [[0.3, 2.2, '대기방 <b>설정 바꾸기</b>에서 <b>잠귀신 몰래 정하기</b>를 열면'], [2.25, 4.4, '체크한 학생이 잠귀신이 돼요 (꿈도둑도 똑같아요)'], [4.45, 7.3, '<b>지난 판 잠귀신 빼기</b>로 같은 아이만 술래가 되지 않게!']] }) },
+  // 11. 넣은 문제가 그대로 퀴즈로
+  { name: '넣은 문제가 그대로 퀴즈로', bars: 2.5, section: 'drop', trans: 'punch', thumbs: [1.6, 3.6],
+    build: el => {
+      const r = Q.quizPop(el, { bg: '@art/maps/night-park.png', head: '❓ 꺼진 랜턴', q: '물이 얼음이 되는 온도는 몇 도일까요?', choices: ['0도', '10도', '50도', '100도'], answer: 0, at: 0.2, pickAt: 2.2,
+        gauge: { from: 30, to: 42 },
+        caps: [[0.3, 2.5, '랜턴을 켜려면 <b>선생님이 넣은 문제</b>를 맞혀야 해요'], [2.55, 5.2, '맞히면 <b>랜턴이 켜지고</b> 새벽빛이 차올라요']] });
+      const co = mk('div', 'callout jua', el, '선생님이 넣은 그 문제!', { left: '1180px', top: '40px', '--tx': '90px' });
+      const s0 = r.seek; r.seek = lt => { s0(lt); pop(co, lt, 0.9, { dy: 40, r0: 6, r: 2, out: 2.3 }); };
+      r.events = [...r.events, [0.9, 'pop2']];
+      return r;
+    } },
+  // 12. 진행 중: 상태판 · 딴짓 표시 (새)
+  { name: '진행 중: 상태판 · 딴짓 표시', bars: 4, trans: 'door', thumbs: [1.8, 4.0, 7.4],
+    build: el => Q.tshot(el, { img: V + 'live.png', enter: 'rise',
+      head: { t: [['게임', {}], ['진행 중에는', { c: 'var(--mint)' }]], style: 'mask' },
+      path: [[0, 1, 0.5, 0.5], [1.0, ...C_SIDE], [5.6, ...C_SIDE], [6.2, ...C_MENU]],
+      notes: [[0.4, '<b>참가자 상태판</b>', '랜턴 몇 개 켰는지 (1/5)'], [2.4, '🟢 게임 화면 보는 중', '🔴 다른 화면 + 그 시간'], [4.3, '딴짓 표시는', '<b>선생님 화면</b>에만 떠요'], [6.2, '<b>선생님 메뉴</b>', '모두 위치 표시 · 다음 판 설정 · 리포트']],
+      rings: [ringOf([14, 558, 334, 886], C_SIDE, 1.1, 2.35, 8), ringOf([30, 729, 318, 758], C_SIDE, 2.5, 5.5, 4), ringOf([1472, 126, 1585, 174], C_MENU, 6.5)],
+      callouts: [callOf('🔴 다른 화면 0:19', [80, 728], C_SIDE, 2.6, 5.5, 60)],
+      caps: [[0.3, 2.4, '<b>참가자 상태판</b>에서 누가 랜턴을 몇 개 켰는지 보여요'], [2.45, 5.55, '이름 앞 점: <em>초록</em> = 게임 화면, <b>빨강</b> = 다른 화면을 보는 중'], [5.6, 8.4, '<b>선생님 메뉴</b>에서 위치 표시 · 다음 판 설정 · 리포트']] }) },
+  // 13. 다음 판 설정 (새)
+  { name: '다음 판 설정', bars: 3.5, trans: 'flip', thumbs: [1.6, 3.8, 6.4],
+    build: el => Q.tshot(el, { img: V + 'next_dialog.png', img2: V + 'next_line.png', swap: 5.0, enter: 'left',
+      head: { t: [['다음 판', { c: 'var(--lantern)' }], ['설정', {}], ['새 기능', { s: 44, c: 'var(--mint)' }]], style: 'pop' },
+      path: [[0, 1, 0.5, 0.5], [0.9, ...C_DLG], [3.0, ...C_DLG], [3.5, ...C_DLG2]], path2: [[0, 1, 0.5, 0.5], [5.0, 1, 0.5, 0.5], [5.6, ...C_LINE]],
+      notes: [[0.4, '게임 중에 <b>다음 판 설정</b>', '선생님 메뉴에서 열어요'], [2.2, '놀이 방법 · 맵 · 자동 시작', '판마다 문제 바꾸기까지'], [5.2, '오른쪽 위에 요약', '다음 판부터: …']],
+      rings: [ringOf([526, 201, 1074, 337], C_DLG, 1.0, 3.0, 8), ringOf([526, 696, 1074, 744], C_DLG2, 3.6, 4.95, 6), ringOf([1211, 183, 1586, 235], C_LINE, 5.8, null, 6)],
+      caps: [[0.3, 2.3, '게임 중에도 <b>다음 판 설정</b>을 미리 바꿀 수 있어요'], [2.35, 4.95, '지금 판은 그대로, <b>다음 판부터</b> 적용돼요'], [5.0, 7.3, '바꾼 내용은 오른쪽 위 <em>다음 판부터</em> 줄에 보여요']] }) },
+  // 14. 끝나면 퀴즈 리포트
+  { name: '끝나면 퀴즈 리포트', bars: 2.5, trans: 'fog', thumbs: [1.8, 4.4],
+    build: el => Q.tshot(el, { img: V + 'report.png', enter: 'left',
+      head: { t: [['끝나면', { s: 58 }], ['퀴즈 리포트', { c: 'var(--lantern)', s: 74 }]], style: 'glow' },
+      path: [[0, 1, 0.5, 0.5], [0.9, ...C_HEAD], [2.4, ...C_RROWS]],
+      notes: [[0.4, '<b>첫 시도 정답</b> 몇 %', '반 전체가 한 줄로'], [2.4, '<b>많이 틀린 문제</b>가 위로', '그 문제만 다시 짚으면 끝']],
+      rings: [ringOf([372, 80, 940, 108], C_HEAD, 1.3, 2.35, 6), ringOf([377, 205, 1222, 312], C_RROWS, 2.9, null, 6)],
+      caps: [[0.2, 2.35, '끝나면 <b>퀴즈 리포트</b>로 문제별 결과를 봐요'], [2.4, 5.2, '<b>많이 틀린 문제</b>만 <em>다시 짚어 주면</em> 단원 정리 끝!']] }) },
+  // 15. 관제탑 (새)
+  { name: '관제탑: 방 여러 개 한 화면', bars: 4.5, trans: 'lantern', tx: 700, ty: 500, thumbs: [1.6, 4.0, 8.6],
+    build: el => Q.tshot(el, { img: V + 'tw_lobby.png', img2: V + 'tw_game.png', swap: 5.4, enter: 'rise',
+      head: { t: [['🗼', { s: 60 }], ['관제탑', { c: 'var(--lantern)' }], ['방 여러 개 한 화면', { s: 50 }]], style: 'pop' },
+      path: [[0, 1, 0.5, 0.5], [1.0, ...C_TWTOP], [2.4, ...C_TWTOP], [3.0, ...C_TWC3]], path2: [[0, ...C_TWC3], [5.4, 1, 0.5, 0.5], [7.2, 1, 0.5, 0.5], [7.8, ...C_TWG]],
+      patches: [QR([36, 166, 281, 411]), QR([830, 166, 1075, 411]), QR([36, 564, 281, 809]), QR([830, 564, 1075, 809]),
+        { img: 2, ...QR([36, 564, 281, 809]) }, { img: 2, ...QR([830, 564, 1075, 809]) }],
+      notes: [[0.4, '탭 하나에 <b>방 최대 5개</b>', '[방 추가] → QR이 바로'], [3.0, '<b>방마다</b> 따로 정해요', '문제 · 모드 · 맵 · 자동 시작'], [5.6, '게임 중엔 <b>작은 지도</b>', '새벽빛 · 남은 시간'], [7.6, '🔴 다른 화면 학생도', '방마다 이름으로']],
+      rings: [ringOf([239, 9, 336, 51], C_TWTOP, 1.1, 2.4, 8), ringOf([300, 680, 778, 874], C_TWC3, 3.2, 5.3, 6), ringOf([28, 405, 778, 452], C_TWG, 8.0, null, 6)],
+      caps: [[0.3, 2.9, '선생님 첫 화면의 <b>관제탑</b>: 탭 하나에서 방을 5개까지'], [2.95, 5.35, '방마다 <b>문제 · 모드 · 맵 · 자동 시작</b>을 따로 정해요'], [5.4, 9.4, '시작하면 모든 방의 진행 상황을 <em>한눈에</em> 봐요']] }) },
+  // 16. 크게 보기 · 새로 고쳐도 그대로 (새)
+  { name: '크게 보기 · 새로 고쳐도 그대로', bars: 3.5, trans: 'push', thumbs: [1.4, 3.0, 6.0],
+    build: el => Q.tshot(el, { img: V + 'tw_big.png', img2: V + 'tw_restored.png', swap: 4.2, enter: 'right',
+      head: { t: [['크게 보기', { c: 'var(--lantern)' }], ['·', {}], ['돌아가기', { c: 'var(--mint)' }]], style: 'wobble' },
+      path: [[0, 1, 0.5, 0.5], [1.6, 1, 0.5, 0.5], [2.1, ...C_BIGB]], path2: [[0, 1, 0.5, 0.5]],
+      patches: [{ img: 2, ...QR([36, 564, 281, 809]) }, { img: 2, ...QR([830, 564, 1075, 809]) }],
+      notes: [[0.4, '<b>크게 보기</b>', '그 방 선생님 화면이 그 자리에'], [2.0, '<b>관제탑으로 돌아가기</b>', '버튼 하나로 다시 바둑판'], [4.3, '↻ 새로 고쳐도', '만든 방이 <b>그대로</b>']],
+      rings: [ringOf([1414, 8, 1586, 56], C_BIGB, 2.3, 4.1, 8)],
+      chips: [{ t: '↻ 새로 고친 뒤에도 방 4개 그대로', x: 400, y: 640, at: 4.7 }],
+      caps: [[0.3, 2.0, '<b>크게 보기</b>로 한 방을 자세히 보고 손볼 수 있어요'], [2.05, 4.15, '다 보면 <b>관제탑으로 돌아가기</b>'], [4.2, 7.3, '실수로 <em>새로 고쳐도</em> 만든 방은 그대로 돌아와요']] }) },
+  // 17. 3단계 정리
+  { name: '3단계 정리', bars: 2.5, bg: 'night', trans: 'lantern', tx: 300, ty: 420, thumbs: [2.8, 4.8],
+    build: el => Q.steps(el, { title: [['딱', { s: 70 }], ['3단계로', { s: 104, c: 'var(--lantern)' }], ['시작해요', { s: 70 }]], titleStyle: 'pop', segDur: 0.7, at: 0.35,
+      steps: [['📝', '문제 넣기', '엑셀 · 내 문제 목록<br>한 번에 올리기'], ['🗺️', '고르기', '모드 · 맵 · 자동 시작<br>눌러서 선택'], ['🔢', '방 열기', '번호 · QR 띄우기<br>여러 방은 관제탑']],
+      caps: [[2.6, 5.25, '<b>문제만 넣으면 준비 끝</b> — 나머지는 고르기만 하면 돼요']] }) },
+  // 18. 엔드카드 (정지)
+  { name: '엔드카드', bars: 2, section: 'outro', still: true, moon: true, trans: 'fog', thumbs: [2.5],
+    build: (el, c) => Q.end(el, { dur: c.dur, sub: '퀴즈와 게임으로, 단원 정리를 아주 쉽게', cta: '문제만 넣으면 준비 끝!',
+      urls: [['선생님', TEACHER_URL, 'var(--lantern)'], ['학생', STUDENT_URL, 'var(--mint)']] }) },
+];
+
+makeVideo({ bpm: 112, mood: 'teacher', scenes: SCENES });
+</script>
+</body>
+</html>

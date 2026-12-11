@@ -113,6 +113,7 @@ const MIME = {
   '.ico': 'image/x-icon',
   '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   '.mp4': 'video/mp4',
+  '.pdf': 'application/pdf', // 선생님 따라하기 설명서 (client/guide/teacher-manual.pdf)
 };
 // 주소 앞부분 → 실제 폴더. 여기 없는 폴더(server, node_modules, .env 등)는 절대 내려 주지 않는다.
 const MOUNTS = [

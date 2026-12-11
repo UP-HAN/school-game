@@ -52,6 +52,18 @@ export function initManual() {
   }
   for (const [k, b] of Object.entries(tabs)) b.addEventListener('click', () => showPage(k));
   $('mn-close').addEventListener('click', () => dlg.close());
+  // 선생님 따라하기 설명서(PDF) 내려받기: 선생님 페이지(body data-role="teacher")에만 넣는다.
+  // 학생 페이지 HTML 에는 선생님용 주소를 두지 않는다(server/test-basepath.js). 파일은 client/guide/teacher-manual.pdf, 만드는 곳은 outputs/manual/
+  if (document.body.dataset.role === 'teacher') {
+    const a = document.createElement('a');
+    a.id = 'mn-pdf';
+    a.className = 'btn small accent';
+    a.href = './guide/teacher-manual.pdf'; // 선생님 페이지는 <base href="../"> 라 게임 첫 주소 기준으로 풀린다
+    a.download = '선생님_따라하기_설명서.pdf';
+    a.textContent = '선생님 따라하기 설명서 내려받기 (PDF)';
+    a.style.textDecoration = 'none';
+    $('mn-close').before(a);
+  }
   // mode: 'sleep-tag' | 'mafia' (지금 대기방 설정에 맞춰 먼저 보여 줄 쪽)
   function open(mode) {
     showPage(mode === 'mafia' ? 'mafia' : 'sleep');

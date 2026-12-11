@@ -25,6 +25,11 @@ async function run(port, base) {
       const over = await fetch(url(`/guide/${n}.mp4`), { headers: { Range: `bytes=${size + 10}-` } });
       check(`${tag}${n}.mp4: 파일보다 뒤를 달라고 하면 416`, over.status === 416);
     }
+    // 선생님 따라하기 설명서 (PDF): 안내 페이지가 가리키고, application/pdf 로 내려 준다
+    check(`${tag}guide.html 이 선생님 따라하기 설명서(PDF)를 가리킨다`, html.includes('./guide/teacher-manual.pdf'));
+    const pdf = await fetch(url('/guide/teacher-manual.pdf'));
+    const pdfBody = Buffer.from(await pdf.arrayBuffer());
+    check(`${tag}teacher-manual.pdf: application/pdf, PDF 파일, 10MB 이하`, pdf.status === 200 && pdf.headers.get('content-type') === 'application/pdf' && pdfBody.subarray(0, 5).toString() === '%PDF-' && pdfBody.length < 10 * 1024 * 1024, `${pdf.status} ${pdf.headers.get('content-type')} ${pdfBody.length}`);
     const none = await fetch(url('/guide/none.mp4'));
     check(`${tag}없는 영상은 404`, none.status === 404);
     const up = await fetch(url('/guide/..%2F..%2Fserver%2Findex.mp4'));

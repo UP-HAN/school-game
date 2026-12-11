@@ -6,8 +6,12 @@ import path from 'path';
 const require = createRequire(import.meta.url);
 export const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const WORK = path.join(HERE, 'work');
-const PW = ['C:/Users/hanui/OneDrive/Desktop/Workspace_backup/Car_Racing/promo_video/node_modules/playwright-core'];
+const HOME = (process.env.USERPROFILE || '').split(path.sep).join('/');
+// 컴퓨터마다 설치 위치가 달라서 있는 것을 골라 쓴다 (capture/lib.mjs 와 같은 목록)
+const PW = [process.env.PW_CORE, 'C:/Users/hanui/OneDrive/Desktop/Workspace_backup/Car_Racing/promo_video/node_modules/playwright-core',
+  HOME + '/Desktop/Workspace/phone_free/outputs/video/node_modules/playwright-core', HOME + '/Desktop/Workspace/voyage-trade-king/node_modules/playwright-core'].filter(Boolean);
 const CHROMES = [
+  HOME + '/AppData/Local/ms-playwright/chromium-1248/chrome-win64/chrome.exe',
   'C:/Users/hanui/AppData/Local/ms-playwright/chromium-1248/chrome-win64/chrome.exe',
   'C:/Users/hanui/AppData/Local/ms-playwright/chromium-1243/chrome-win64/chrome.exe',
   'C:/Program Files/Google/Chrome/Application/chrome.exe',

@@ -21,3 +21,11 @@ outputs/video/guide/work/*.jpg
 # 홍보 자료 만들 때 쓴 중간 파일
 outputs/promo/_work/
 
+
+# 설명서·영상 작업용 큰 그림·옛 파일 (스크립트로 다시 만들 수 있음, 2026-12-11)
+outputs/manual/shots/
+outputs/manual/annotated/
+outputs/manual/print/
+outputs/manual/review/
+outputs/manual/*.pdf
+outputs/video/guide/work/old/

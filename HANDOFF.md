@@ -179,6 +179,7 @@
 ## 5-8. 안내 영상·안내 페이지·투명 망토 (2026-11-21)
 - **안내 페이지**: `outputs/code/client/guide.html` (주소 `…/lantern/guide.html`, 탭 3개: 소개·선생님용·학생용). 영상은 `client/guide/promo·teacher·student.mp4`(1280×720, 웹용으로 줄인 것)와 대표 그림 jpg. 학생 첫 화면에 "사용법 영상" 버튼. 서버가 mp4 를 일부 요청(Range)으로 내려 준다(`serveVideo`, 시험 `server/test-guide.js`).
 - **영상 만드는 곳**: `outputs/video/guide/` — `README.md`(엔진·부품·명령), 구성 `work/promo.html · teacher.html · student.html`(+ `ext_*.js`), 장면표 `work/*_storyboard.html`, 캡처 스크립트 `capture/`, 원본 영상 `output/*.mp4`(1920×1080). 다시 만들기: `node render.mjs <이름> --out output/<이름>.mp4` 후 ffmpeg 로 1280×720 로 줄여 `client/guide/` 에 넣는다. **캡처 그림(`shots/`)·소리(wav)·원본 영상은 용량이 커서 git 에 올리지 않는다(.gitignore).** 이 PC 에만 있다.
+- **선생님 영상 v2 (2026-12-11)**: 새 기능(내 문제 목록·끝나면 자동 시작·몰래 정하기·딴짓 표시·다음 판 설정·관제탑·크게 보기·새로 고침 뒤 방 유지)을 넣어 18장면 2분 2초로 다시 만듦. 구성 `work/teacher2.html`, 장면표 `work/teacher-v2-storyboard.md`, 캡처 `capture/teacher2.mjs`·`teacher2-secret.mjs`(시험 서버 포트 3370~3372, 결과 `shots/v2_*.png`·`v2_rects.json`), 원본 `output/teacher2.mp4`(1920×1080) → `client/guide/teacher.mp4`(1280×720, 약 12MB)·`teacher.jpg`. 옛 v1 은 `work/old/teacher_v1.*`. `_common.mjs` 가 이 컴퓨터의 playwright-core 도 찾게 고침. 보고서 `outputs/13-report-teacher-video-v2.md`.
 - 영상에 쓴 다른 게임 이름(어몽어스·배틀그라운드)은 글자로만. 로고·화면은 쓰지 않음.
 - **투명 망토**(`invis`): 바람 망토를 빼고 넣음. 학생용, 잠귀신 술래잡기 전용, 4초 동안 잠귀신 화면에서 안 보임(닿아서 재우면 잡힘). 서버는 방 정보에 `hide` 표시만 붙이고 화면이 그리지 않는 방식이라, 화면 코드를 고친 사람은 볼 수 있다(위치는 원래 모두에게 감).
 - 캡처하다 본 손볼 곳(아직 안 고침): 정답 때 "연속 1!" 글씨가 퀴즈 창과 겹침 / 긴 이름("블루베리 외계인")이 대기방 카드에서 끊기고 투표 결과에서 ✔ 에 가림 / 태블릿 안내 줄에 "Space!" / 랜턴 버튼이 뜨는 거리(80)가 서버 허용 거리(95)보다 짧음 / 기상 나팔 글씨 두 개가 겹침 / 꿈도둑이 재운 직후 버튼이 "호루라기"로 바뀜(의도 확인 필요).
@@ -230,3 +231,7 @@
 - **C. 딴짓 표시**: 학생 화면이 탭 숨김 즉시 또는 창을 3초 넘게 떠나면 `{t:'focus', away:true}`, 돌아오면 false(바뀔 때만, 다시 연결되면 한 번). 서버는 1초 5번 넘는 focus 는 무시, 선생님 연결에만 `{t:'away', list:[{id,away,ms}]}`(바뀔 때 + 게임 중 다른 화면 학생이 있으면 2초마다). 학생 방 정보에는 넣지 않음. 판 시작 때 합계 0, 끊기면 away=false·시간 멈춤. 화면: 대기방 학생 카드·게임 중 참가자 상태판 이름 앞 초록/빨강 점, 빨강 옆 이번 판 합계, 상태판 위 안내 "게임 화면 보는 중 · 다른 화면". 관제탑 대기 칸 이름 앞 점, 게임 칸 "다른 화면 N명: 이름(최대 5명, 외 N명)".
 - 시험: 새 `server/test-next.js` 35개 통과(포트 3990~3992, `npm test` 에 넣음). 전체 `npm test` 20묶음 713개 통과·0 실패(2026-12-11). 브라우저 확인(크로미움, 비밀번호 없는 시험 서버): 엑셀 2개 담기 → 순서대로 → 방 만들기 → 판 끝 → 2/2 세트로 바뀜, 게임 중 다음 판 설정(꿈도둑을 찾아라·놀이공원) → 다음 판에 적용, 학생 탭 숨김 → 선생님 대기방·상태판·관제탑에 빨강 점, 관제탑 문제 고르기·다음 판 설정. 페이지 오류 없음(파비콘 404 는 원래 있던 것).
 - 확인 못 한 것: 진짜 탭 바꾸기·창 떠남 3초(시험 브라우저가 화면 없는 방식이라 `document.hidden` 을 흉내 내서 확인), 태블릿·휴대폰, 학생 수 많은 방에서 상태판 1초마다 다시 그리기 부담, 크기가 아주 큰 세트(200문제·긴 글)를 목록으로 보낼 때 256KB 한도.
+
+## 5-17. 선생님 따라하기 설명서(PDF)·선생님 영상 v2 (2026-12-11)
+- 설명서 `client/guide/teacher-manual.pdf`(A4 28쪽, 42단계, 6MB): 선생님 페이지 [놀이 방법 보기] 창과 guide.html 선생님 탭에서 내려받기. 만들기: `outputs/manual/work/` (cap-*.mjs 캡처 → annot.mjs 빨간 박스 → build.mjs PDF). 큰 그림 폴더는 .gitignore(스크립트로 다시 만듦). 서버 정적 파일에 .pdf 형식 추가(server/index.js) → 반영 때 서버 다시 켜야 함.
+- 선생님 영상 v2(2분 2초, 18장면): `outputs/video/guide/capture/teacher2*.mjs`, `work/teacher2.html`, 보고 `outputs/13-report-teacher-video-v2.md`. 옛 영상은 `work/old/`(git 제외, git 기록에는 있음).
