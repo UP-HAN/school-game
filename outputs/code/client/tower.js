@@ -16,7 +16,8 @@ const $ = (id) => document.getElementById(id);
 const MAX_ROOMS = 5;
 const CREATE_GAP_MS = 1200; // 서버는 같은 주소에서 1초에 1번만 방을 만든다
 const SESSION_KEY = 'sg-session-teacher'; // client/app.js 의 선생님 페이지 재접속 키
-const SETUP_KEY = 'sg-tsetup'; // client/teacher-setup.js 의 설정 저장 키
+const SETUP_KEY = 'sg-tsetup';
+const LIST_KEY = 'sg-tower-rooms'; // 이 탭에서 만든 방 목록 {n, code, token} — 새로 고쳐도 다시 불러온다 (탭을 닫으면 사라짐) // client/teacher-setup.js 의 설정 저장 키
 // 방 만든 뒤 보내는 설정 칸 (teacher-setup.js 의 pending.settings 와 같은 이름들)
 const SETTING_KEYS = ['mode', 'map', 'chasers', 'missions', 'minutes', 'meetings', 'reveal', 'fogLoot', 'notebook', 'chaserSpeed', 'tagCooldown', 'noRepeat', 'autoNext', 'autoMap'];
 const CREATE_ERRORS = new Set(['server_full', 'too_many_rooms', 'too_many_creates', 'too_fast', 'bad_password', 'locked']);
@@ -162,6 +163,7 @@ function dropRoom(r) {
   }
   r.cell?.remove();
   layout();
+  saveList();
 }
 
 // 다시 연결 (끊김 뒤 · 크게 보기에서 돌아올 때): 새 연결로 같은 code·token 을 resume
@@ -403,7 +405,43 @@ function buildGame(r) {
 }
 
 const STATUS_TEXT = { creating: '만드는 중…', retry: '다시 연결 중…', big: '크게 보는 중', gone: '방이 닫혔어요' };
+// 방 목록을 이 탭에 적어 둔다 (새로 고친 뒤 되살리기용). 방이 닫힌 칸은 빼고 적는다.
+let savedList = '';
+function saveList() {
+  const list = rooms.filter((x) => x.code && x.token && x.status !== 'gone').map(({ n, code, token }) => ({ n, code, token }));
+  const text = JSON.stringify(list);
+  if (text === savedList) return;
+  savedList = text;
+  try {
+    if (list.length) sessionStorage.setItem(LIST_KEY, text);
+    else sessionStorage.removeItem(LIST_KEY);
+  } catch {
+    /* 저장이 막힌 브라우저에서는 되살리기만 안 된다 */
+  }
+}
+function restoreRooms() {
+  let list = [];
+  try {
+    list = JSON.parse(sessionStorage.getItem(LIST_KEY)) || [];
+  } catch {
+    list = [];
+  }
+  if (!Array.isArray(list)) return;
+  for (const it of list.slice(0, MAX_ROOMS)) {
+    if (!it || typeof it.code !== 'string' || typeof it.token !== 'string' || rooms.some((x) => x.code === it.code)) continue;
+    const n = Number.isInteger(it.n) && !rooms.some((x) => x.n === it.n) ? it.n : freeNumber();
+    const r = { n, code: it.code, token: it.token, ws: null, status: 'retry', room: null, roomAt: 0, pos: new Map(), msg: '', cell: null, ui: null, retry: 0, retryTimer: 0, closing: false };
+    rooms.push(r);
+    buildCell(r);
+    render(r);
+    reconnect(r);
+  }
+  rooms.sort((a, b) => a.n - b.n);
+  layout();
+}
+
 function render(r) {
+  saveList();
   if (!r.ui) return;
   const ui = r.ui;
   const room = r.room;
@@ -753,4 +791,5 @@ window.addEventListener('beforeunload', (e) => {
   e.returnValue = '';
 });
 
+restoreRooms();
 refreshTop();
