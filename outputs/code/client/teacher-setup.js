@@ -14,6 +14,8 @@ import {
   downloadTemplate, downloadRows, readQuestionFile, DRAFT_EVENT,
 } from './qset.js';
 import { initBank } from './bank.js';
+import { initQlibBox, checkedSets, addToLib } from './qlib.js';
+import { sendQlist, firstFirst, ROTATE_NAMES } from './nextset.js';
 
 const $ = (id) => document.getElementById(id);
 const SETUP_KEY = 'sg-tsetup';
@@ -35,6 +37,7 @@ const DEFAULTS = {
   noRepeat: false,
   autoNext: 0,
   autoMap: false,
+  qRotate: 'off', // 판마다 문제 바꾸기 (내 문제 목록의 체크한 세트): 'off' | 'seq' | 'random'. 서버 설정이 아니라 방 만들 때 목록을 보낼지 정한다
 };
 // 끝나면 자동 시작: 판이 끝나고 몇 초 뒤에 다음 판을 시작할지 (0 = 끄기)
 export const AUTO_CHOICES = AUTO_NEXT.map((n) => ({ id: String(n), name: n ? `${n}초 뒤` : '끄기' }));
@@ -193,7 +196,30 @@ export function initTeacherSetup(opts) {
     });
     $('ts-qcount').textContent = `넣은 문제 ${good}개` + (bad ? ` · 고칠 줄 ${bad}개` : '');
     $('ts-qcount').classList.toggle('warn', !good || bad > 0);
-    $('ts-create-sub').textContent = good ? `문제 ${good}개` : '문제 없음 → 예시 문제로 시작';
+    createSub(good);
+  }
+  // 방 만들기 버튼 아래 글: 판마다 문제 바꾸기가 켜져 있으면 목록 세트 수
+  function createSub(good = checkRows(draft.rows, draft.title).good) {
+    $('ts-create-sub').textContent = rotateOn()
+      ? `문제 목록 ${checkedSets().length}세트 (${ROTATE_NAMES[setup.qRotate]})`
+      : good
+        ? `문제 ${good}개`
+        : '문제 없음 → 예시 문제로 시작';
+  }
+  // 판마다 문제 바꾸기: 내 문제 목록에서 체크한 세트가 2개 이상일 때만 켤 수 있다
+  const rotateOn = () => setup.qRotate !== 'off' && checkedSets().length >= 2;
+  function refreshRotate() {
+    const sets = checkedSets();
+    const sel = $('ql-rotate');
+    const can = sets.length >= 2;
+    sel.disabled = !can;
+    sel.value = can ? setup.qRotate : 'off';
+    $('ql-rotate-hint').textContent = !can
+      ? '체크한 세트가 2개 이상이면 「판마다 문제 바꾸기」를 켤 수 있어요.'
+      : setup.qRotate === 'off'
+        ? `체크한 세트 ${sets.length}개 · 「판마다 문제 바꾸기」가 꺼져 있어서 방을 만들면 위 문제 표의 문제로 시작해요.`
+        : `방을 만들면 체크한 ${sets.length}세트를 보내요. 판이 끝날 때마다 ${ROTATE_NAMES[setup.qRotate]} 바뀌어요.` + (setup.qRotate === 'seq' ? ` 첫 판은 "${sets[0].title}"` : ' 첫 판도 무작위') + '. (위 문제 표는 쓰지 않아요)';
+    createSub();
   }
 
   // 엑셀에서 여러 칸·여러 줄을 복사해 붙여넣기 → 지금 칸부터 오른쪽·아래로 채운다
@@ -234,7 +260,31 @@ export function initTeacherSetup(opts) {
     opts.toast(`${replace ? '' : '이어 붙여서 '}문제가 ${good}개 들어 있어요.`);
   }
 
-  const bank = initBank({ toast: opts.toast, onPick: putItems });
+  const bank = initBank({
+    toast: opts.toast,
+    onPick: putItems,
+    onLib: (items, title) => {
+      const r = addToLib(title, items, 'bank');
+      qlib.render();
+      opts.toast(r.msg);
+    },
+  });
+  // 내 문제 목록 상자 (qlib.js)
+  const qlib = initQlibBox({
+    toast: opts.toast,
+    openBank: () => bank.open(),
+    getDraft: () => draft,
+    edit: (items, title) => {
+      putItems(items, title, `"${title}"에서`);
+      document.getElementById('ts-rows')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    },
+    onChange: () => refreshRotate(),
+  });
+  $('ql-rotate').addEventListener('change', (e) => {
+    setup.qRotate = e.target.value;
+    storeSetup(setup);
+    refreshRotate();
+  });
   $('ts-bank').addEventListener('click', () => bank.open());
   $('ts-upload').addEventListener('click', () => $('ts-file').click());
   $('ts-file').addEventListener('change', async (e) => {
@@ -411,6 +461,7 @@ export function initTeacherSetup(opts) {
     if (!CHASER_SPEEDS.some((s) => s.id === setup.chaserSpeed)) setup.chaserSpeed = DEFAULTS.chaserSpeed;
     if (!TAG_COOLDOWNS.includes(setup.tagCooldown)) setup.tagCooldown = DEFAULTS.tagCooldown;
     if (!AUTO_NEXT.includes(setup.autoNext)) setup.autoNext = DEFAULTS.autoNext;
+    if (!['off', 'seq', 'random'].includes(setup.qRotate)) setup.qRotate = DEFAULTS.qRotate;
     for (const [box, key] of [['ts-modes', 'mode'], ['ts-maps', 'map']]) {
       for (const b of $(box).children) b.setAttribute('aria-checked', String(b.dataset.id === setup[key]));
     }
@@ -449,7 +500,12 @@ export function initTeacherSetup(opts) {
     e.preventDefault();
     opts.showMsg('');
     let { set, good, bad } = checkRows(draft.rows, draft.title);
-    if (!good) {
+    const rotate = rotateOn();
+    if (rotate) {
+      // 판마다 문제 바꾸기: 문제 표 대신 체크한 세트 목록을 보낸다
+      good = 1;
+      bad = 0;
+    } else if (!good) {
       // 문제를 하나도 넣지 않았으면 예시 문제(일반상식 30문제)로 바로 시작할 수 있게 묻는다
       if (!confirm(`넣은 문제가 없어요.
 
@@ -475,6 +531,7 @@ export function initTeacherSetup(opts) {
     }
     const { mode, map, chasers, missions, minutes, meetings, reveal, fogLoot, notebook, chaserSpeed, tagCooldown, noRepeat, autoNext, autoMap } = setup;
     pending = { settings: { mode, map, chasers, missions, minutes, meetings, reveal, fogLoot, notebook, chaserSpeed, tagCooldown, noRepeat, autoNext, autoMap }, set };
+    if (rotate) pending.qlist = { order: setup.qRotate, sets: firstFirst(setup.qRotate, checkedSets()) };
     createBtn.disabled = true; // 연타 막기
     setTimeout(() => (createBtn.disabled = false), 1500);
     opts.send(pw ? { t: 'create', password: pw.value } : { t: 'create' });
@@ -490,7 +547,8 @@ export function initTeacherSetup(opts) {
     onCreated() {
       if (!pending) return;
       opts.send({ t: 'settings', ...pending.settings });
-      opts.send({ t: 'questions', set: pending.set });
+      if (pending.qlist) sendQlist(opts.send, pending.qlist.order, pending.qlist.sets);
+      else opts.send({ t: 'questions', set: pending.set });
       pending = null;
     },
     // 대기방에서 바꾼 설정을 기억한다 (다음에 방을 만들 때 같은 값으로 시작)

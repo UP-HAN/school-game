@@ -9,6 +9,7 @@ import { WebSocketServer } from 'ws';
 import {
   COLORS, CHARACTERS, MODES, MAPS, LIMITS, GAME, CHASE, MINUTES, MAFIA, MEETINGS, FOG, LOOT, ITEMS, ITEM_POOLS, ENERGY, STREAK,
   chaserCount, maxChasers, modeOf, stageValue, lootCount, CHASER_SPEED, CHASER_SPEED_DEFAULT, chaserSpeedOf, TAG_COOLDOWNS, tagCooldownMs, lootPool, AUTO_NEXT, AUTO_LOBBY_MS,
+  NOW_SETTING_KEYS, QLIST_MAX, AWAY,
 } from '../shared/config.js';
 import { buildGrid, canStand, touchesRect, spawnPoint, validateMap, roomAt, distToRect, lootFurniture, floorAt, darkVisionAt } from '../shared/mapgrid.js';
 import { sanitizeSet, isCorrect } from '../shared/questions.js';
@@ -288,6 +289,11 @@ function roomView(room, viewer = null) {
     phase: room.phase,
     settings: room.settings,
     qset: room.qset ? { title: room.qset.title, count: room.qset.questions.length } : null,
+    // 다음 판 설정 (게임 중에 바꿔 둔 것. 대기방으로 돌아갈 때 적용) · 판마다 바꿀 문제 세트 목록 (문제 내용은 보내지 않는다)
+    next: room.nextSettings || null,
+    qlist: room.qlist
+      ? { order: room.qlist.order, count: room.qlist.sets.length, index: room.qlist.applied ? room.qlist.index : -1, titles: room.qlist.sets.map((x) => x.title) }
+      : null,
     recordCount: room.records.length,
     // 자동 시작까지 남은 시간(ms). 0 = 예정 없음
     autoLeft: room.autoAt || room.autoStartAt ? Math.max(1, (room.autoAt || room.autoStartAt) - now) : 0,
@@ -1061,6 +1067,45 @@ function playSession(ws) {
   return s;
 }
 
+// 설정 메시지에서 맞는 값만 골라 낸다 (모르는 값·틀린 값은 뺀다). 대기 중 바로 적용 · 게임 중 다음 판 설정 둘 다 이것을 쓴다.
+function readSettings(m) {
+  const v = {};
+  if (MODES.some((x) => x.id === m.mode)) v.mode = m.mode;
+  if (MAPS.some((x) => x.id === m.map)) v.map = m.map;
+  if (m.chasers === 'auto' || [1, 2, 3].includes(m.chasers)) v.chasers = m.chasers;
+  if ([3, 4, 5, 6, 7, 8].includes(m.missions)) v.missions = m.missions;
+  if (MINUTES.includes(m.minutes)) v.minutes = m.minutes;
+  if (MEETINGS.includes(m.meetings)) v.meetings = m.meetings;
+  if (typeof m.reveal === 'boolean') v.reveal = m.reveal;
+  if (typeof m.fogLoot === 'boolean') v.fogLoot = m.fogLoot;
+  if (typeof m.notebook === 'boolean') v.notebook = m.notebook;
+  if (typeof m.chaserSpeed === 'string' && Object.hasOwn(CHASER_SPEED, m.chaserSpeed)) v.chaserSpeed = m.chaserSpeed;
+  if (TAG_COOLDOWNS.includes(m.tagCooldown)) v.tagCooldown = m.tagCooldown;
+  if (typeof m.noRepeat === 'boolean') v.noRepeat = m.noRepeat;
+  if (AUTO_NEXT.includes(m.autoNext)) v.autoNext = m.autoNext;
+  if (typeof m.autoMap === 'boolean') v.autoMap = m.autoMap;
+  return v;
+}
+
+// ───────────── 딴짓 표시 (10 명세 C) ─────────────
+// 이번 판에 다른 화면을 본 시간 합계 (지금 다른 화면이면 지금까지 포함)
+const awayTotal = (p, now) => (p.awayMs || 0) + (p.away && p.awaySince ? now - p.awaySince : 0);
+function setAway(room, p, away, now) {
+  if (!!p.away === away) return;
+  if (away) p.awaySince = now;
+  else {
+    p.awayMs = awayTotal(p, now);
+    p.awaySince = 0;
+  }
+  p.away = away;
+  sendAway(room, now);
+}
+// 선생님 연결에만 보낸다 (방 정보 roomView 는 학생도 받으므로 넣지 않는다)
+function sendAway(room, now = Date.now()) {
+  room.awaySentAt = now;
+  send(room.teacherWs, { t: 'away', list: [...room.players.values()].map((p) => ({ id: p.id, away: !!p.away, ms: Math.round(awayTotal(p, now)) })) });
+}
+
 const handlers = {
   // 선생님: 방 만들기
   create(ws, m) {
@@ -1219,7 +1264,8 @@ const handlers = {
       ws.session = { room, role: 'teacher' };
       send(ws, { t: 'resumed', role: 'teacher', code: room.code });
       send(ws, { t: 'picked', ids: room.pickedChasers });
-      return broadcast(room);
+      broadcast(room);
+      return sendAway(room);
     }
     const player = [...room.players.values()].find((p) => p.token === token);
     if (!player) return fail(ws, 'resume_failed', '이전 방을 찾지 못했어요.');
@@ -1258,26 +1304,91 @@ const handlers = {
     broadcast(s.room);
   },
 
-  // 선생님: 대기방 설정 바꾸기 (모르는 값은 무시)
+  // 선생님: 설정 바꾸기 (모르는 값은 무시).
+  //  대기 중: 바로 적용. 게임 중(판이 끝난 뒤 포함): autoNext·autoMap·noRepeat 는 바로, 나머지는 다음 판 설정(nextSettings)에 (10 명세 A)
   settings(ws, m) {
     const s = ws.session;
-    if (!s || s.role !== 'teacher' || s.room.phase !== 'lobby') return;
-    if (MODES.some((x) => x.id === m.mode)) s.room.settings.mode = m.mode;
-    if (MAPS.some((x) => x.id === m.map)) s.room.settings.map = m.map;
-    if (m.chasers === 'auto' || [1, 2, 3].includes(m.chasers)) s.room.settings.chasers = m.chasers;
-    if ([3, 4, 5, 6, 7, 8].includes(m.missions)) s.room.settings.missions = m.missions;
-    if (MINUTES.includes(m.minutes)) s.room.settings.minutes = m.minutes;
-    if (MEETINGS.includes(m.meetings)) s.room.settings.meetings = m.meetings;
-    if (typeof m.reveal === 'boolean') s.room.settings.reveal = m.reveal;
-    if (typeof m.fogLoot === 'boolean') s.room.settings.fogLoot = m.fogLoot;
-    if (typeof m.notebook === 'boolean') s.room.settings.notebook = m.notebook;
-    if (typeof m.chaserSpeed === 'string' && Object.hasOwn(CHASER_SPEED, m.chaserSpeed)) s.room.settings.chaserSpeed = m.chaserSpeed;
-    if (TAG_COOLDOWNS.includes(m.tagCooldown)) s.room.settings.tagCooldown = m.tagCooldown;
-    if (typeof m.noRepeat === 'boolean') s.room.settings.noRepeat = m.noRepeat;
-    if (AUTO_NEXT.includes(m.autoNext)) s.room.settings.autoNext = m.autoNext;
-    if (typeof m.autoMap === 'boolean') s.room.settings.autoMap = m.autoMap;
-    if (!s.room.settings.autoNext) s.room.autoStartAt = 0; // 자동 시작을 끄면 기다리던 시작도 취소
+    if (!s || s.role !== 'teacher') return;
+    const room = s.room;
+    const v = readSettings(m);
+    if (room.phase === 'lobby') {
+      Object.assign(room.settings, v);
+      if (!room.settings.autoNext) room.autoStartAt = 0; // 자동 시작을 끄면 기다리던 시작도 취소
+      return broadcast(room);
+    }
+    let changed = false;
+    for (const [k, val] of Object.entries(v)) {
+      changed = true;
+      if (NOW_SETTING_KEYS.includes(k)) {
+        room.settings[k] = val;
+        continue;
+      }
+      const next = room.nextSettings || {};
+      // 지금 판과 같은 값이면 다음 판 설정에서 뺀다. 맵은 같아도 남긴다 (선생님이 직접 정한 맵은 무작위보다 우선)
+      if (val === room.settings[k] && k !== 'map') delete next[k];
+      else next[k] = val;
+      room.nextSettings = Object.keys(next).length ? next : null;
+    }
+    // 판이 이미 끝났으면 자동 시작 시각을 새 값으로 다시 잡는다 (0 이면 취소)
+    if ('autoNext' in v && room.over) room.autoAt = room.settings.autoNext > 0 ? Date.now() + room.settings.autoNext * AUTO_SEC_MS : 0;
+    if (changed) broadcast(room);
+  },
+
+  // 선생님: 다음 판 설정 되돌리기
+  clearNext(ws) {
+    const s = ws.session;
+    if (!s || s.role !== 'teacher' || !s.room.nextSettings) return;
+    s.room.nextSettings = null;
     broadcast(s.room);
+  },
+
+  // 선생님: 판마다 바꿀 문제 세트 목록 새로 시작 (대기·게임 둘 다). keep:true 면 담긴 세트는 두고 바꾸는 방식만 바꾼다.
+  qlistReset(ws, m) {
+    const s = ws.session;
+    if (!s || s.role !== 'teacher') return;
+    const order = m.order === 'random' ? 'random' : 'seq';
+    if (m.keep === true && s.room.qlist) s.room.qlist.order = order;
+    else s.room.qlist = { order, sets: [], index: 0, applied: false };
+    broadcast(s.room);
+  },
+  // 선생님: 목록에 세트 하나 더하기 (한 메시지에 하나씩 → 256KB 한도를 넘지 않게)
+  qlistAdd(ws, m) {
+    const s = ws.session;
+    if (!s || s.role !== 'teacher') return;
+    const room = s.room;
+    if (!room.qlist) return fail(ws, 'no_qlist', '문제 목록을 먼저 시작해 주세요.');
+    if (room.qlist.sets.length >= QLIST_MAX) return fail(ws, 'qlist_full', `문제 세트는 ${QLIST_MAX}개까지 담을 수 있어요.`);
+    const set = sanitizeSet(m.set);
+    if (!set) return fail(ws, 'bad_questions', '쓸 수 있는 문제가 없는 세트가 있어서 뺐어요.');
+    room.qlist.sets.push(set);
+    // 대기 중에 첫 세트가 들어오면 바로 그 세트로 (게임 중이면 다음 판부터)
+    if (room.phase === 'lobby' && room.qlist.sets.length === 1) {
+      room.qset = set;
+      room.qlist.index = 0;
+      room.qlist.applied = true;
+    }
+    broadcast(room);
+  },
+  // 선생님: 판마다 문제 바꾸기 끄기 (지금 문제는 그대로)
+  qlistOff(ws) {
+    const s = ws.session;
+    if (!s || s.role !== 'teacher' || !s.room.qlist) return;
+    s.room.qlist = null;
+    broadcast(s.room);
+  },
+
+  // 학생: 게임 화면을 보고 있는지 (탭 숨김·창 떠남). 선생님에게만 알린다 (10 명세 C)
+  focus(ws, m) {
+    const s = ws.session;
+    if (!s || s.role !== 'player' || typeof m.away !== 'boolean') return;
+    const p = s.player;
+    const now = Date.now();
+    if (!p.focusWin || now - p.focusWin >= 1000) {
+      p.focusWin = now;
+      p.focusN = 0;
+    }
+    if (++p.focusN > AWAY.perSec) return; // 1초에 너무 많이 오면 무시
+    setAway(s.room, p, m.away, now);
   },
 
   // 선생님: 잠귀신·꿈도둑 몰래 정하기 (대기방에서만). 목록은 선생님에게만 돌려준다.
@@ -2049,6 +2160,9 @@ function startGame(room) {
       p.movedAt = now;
       p.rideUntil = 0;
       initPlayerGame(p, chasers.has(p.id) ? 'chaser' : 'student', now, room);
+      // 딴짓 시간 합계는 판마다 새로 센다
+      p.awayMs = 0;
+      p.awaySince = p.away ? now : 0;
     }
     // 꿈도둑을 찾아라 값 초기화
     room.meetingsLeft = room.settings.meetings;
@@ -2079,16 +2193,39 @@ function startGame(room) {
     room.phase = 'game';
     broadcast(room);
     for (const p of room.players.values()) sendMe(room, p);
+    sendAway(room, now);
     return null;
 }
 
-// 게임을 끝내고 대기방으로
+// 게임을 끝내고 대기방으로. 다음 판 설정을 적용하고, 판마다 문제 바꾸기가 켜져 있으면 다음 세트로 바꾼다.
+// 적용한 다음 판 설정(없으면 null)을 돌려준다.
 function toLobby(room) {
   room.phase = 'lobby';
   room.meeting = null;
   room.crates = [];
   room.devBusy = {};
   room.autoAt = 0;
+  const next = room.nextSettings;
+  room.nextSettings = null;
+  if (next) Object.assign(room.settings, next);
+  nextQset(room);
+  return next;
+}
+// 판마다 문제 바꾸기 (10 명세 B): seq = 다음 차례(끝이면 처음), random = 지금 것 말고 무작위
+function nextQset(room) {
+  const ql = room.qlist;
+  if (!ql || !ql.sets.length) return;
+  const n = ql.sets.length;
+  let i;
+  if (!ql.applied) i = ql.order === 'random' ? crypto.randomInt(n) : 0; // 게임 중에 목록을 새로 받았다: 첫 세트부터
+  else if (n < 2) return;
+  else if (ql.order === 'random') {
+    i = crypto.randomInt(n - 1);
+    if (i >= ql.index) i++;
+  } else i = (ql.index + 1) % n;
+  ql.index = i;
+  ql.applied = true;
+  room.qset = ql.sets[i];
 }
 
 
@@ -2098,8 +2235,9 @@ const stateTick = setInterval(() => {
     const now = Date.now();
     // 자동 시작: 판이 끝나고 정한 초가 지나면 대기방으로 → 잠깐 뒤 다음 판
     if (room.phase === 'game' && room.over && room.autoAt && now >= room.autoAt) {
-      toLobby(room);
-      if (room.settings.autoMap) {
+      const next = toLobby(room);
+      // 선생님이 다음 판 맵을 직접 정해 두었으면 무작위로 바꾸지 않는다
+      if (room.settings.autoMap && !(next && next.map)) {
         const others = MAPS.filter((x) => x.id !== room.settings.map && maps.has(x.id));
         if (others.length) room.settings.map = others[Math.floor(Math.random() * others.length)].id;
       }
@@ -2116,6 +2254,8 @@ const stateTick = setInterval(() => {
       continue;
     }
     if (room.phase !== 'game') continue;
+    // 딴짓 표시: 게임 중 다른 화면을 보는 학생이 있으면 2초마다 선생님에게 합계 시간을 다시 알린다
+    if (room.teacherWs && now - (room.awaySentAt || 0) >= AWAY.sendMs && [...room.players.values()].some((p) => p.away)) sendAway(room, now);
     const dt = Math.min(500, Math.max(0, now - (room.tickAt || now)));
     room.tickAt = now;
     const imp = isMafiaGame(room);
@@ -2216,6 +2356,8 @@ wss.on('connection', (ws, req) => {
       s.player.leftAt = now;
       s.player.m = 0;
       s.player.loot = null;
+      // 끊기면 '다른 화면'은 끄고 시간 합계를 멈춘다 (끊김은 따로 보인다)
+      if (s.player.away && rooms.has(s.room.code)) setAway(s.room, s.player, false, now);
     }
     if (rooms.has(s.room.code)) broadcast(s.room);
   });

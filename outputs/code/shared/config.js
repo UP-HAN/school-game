@@ -100,6 +100,14 @@ export function tagCooldownMs(settings, stagedMs) {
 export const AUTO_NEXT = [0, 15, 20, 30, 60]; // 끝 연출이 약 6초라 가장 짧은 값도 결과 창을 9초쯤 볼 수 있게
 export const AUTO_LOBBY_MS = 1500; // 자동 시작 때 대기방에 잠깐 머무는 시간
 
+// 게임 중에 바꾸면 바로 적용하는 설정 (판이 끝나는 순간에 쓰이는 값). 나머지는 '다음 판 설정'에 두었다가 대기방으로 돌아갈 때 적용 (10 명세 A)
+export const NOW_SETTING_KEYS = ['autoNext', 'autoMap', 'noRepeat'];
+// 내 문제 목록 · 판마다 문제 바꾸기 (10 명세 B): 목록·방에 담을 수 있는 세트 수
+export const QLIST_MAX = 20;
+export const Q_ROTATE = ['off', 'seq', 'random'];
+// 딴짓 표시 (10 명세 C): 창을 떠난 지 이만큼 지나면 '다른 화면', 게임 중 선생님에게 다시 알리는 간격, 1초에 받는 focus 최대 수
+export const AWAY = { blurMs: 3000, sendMs: 2000, perSec: 5 };
+
 // 잠귀신 술래잡기 규칙 숫자 (06 명세 10-1절). 안개 단계에 따라 바뀌는 값은 FOG 표의 0단계가 이 값이다.
 export const CHASE = {
   reach: 75, // 꿈 걸기·깨우기가 닿는 거리

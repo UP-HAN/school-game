@@ -1,5 +1,5 @@
 // 첫 화면 + 대기방 + 게임 화면 HUD (선생님·학생 공용).
-import { COLORS, CHARACTERS, MODES, MAPS, LIMITS, MINUTES, playerLabel, recommendChasers, chaserCount } from './shared/config.js';
+import { COLORS, CHARACTERS, MODES, MAPS, LIMITS, MINUTES, AWAY, playerLabel, recommendChasers, chaserCount } from './shared/config.js';
 import { drawCharacter } from './characters.js';
 import { startGame } from './game.js';
 import { initMission } from './mission.js';
@@ -12,6 +12,8 @@ import { showLoading, hideLoading, showEnding, hideEnding } from './screens.js';
 import { MAF, CH, FOG, MEETING_CHOICES, isMafia, terms, itemName, fontsReady } from './mafiaconst.js';
 import { KEYS, keyHint, applyKeyHints, watchKeyboard } from './keys.js';
 import { drawQr } from './qr.js';
+import { buildNextPanel, nextLine, qlistLine, applyRotate, canRotate } from './nextset.js';
+import { QLIB_EVENT } from './qlib.js';
 
 const $ = (id) => document.getElementById(id);
 // 이 화면이 어느 페이지인가: 학생 출입 페이지(./) 또는 선생님 페이지(./teacher/, body data-role="teacher")
@@ -150,7 +152,14 @@ function renderGameHud() {
     game.setBonus(room.bonusTerminals || []);
   }
   $('g-myreport').hidden = !(room.over && session.role === 'player');
-  if (session.role === 'teacher') renderSide();
+  if (session.role === 'teacher') {
+    renderSide();
+    // 다음 판 설정 · 판마다 바뀌는 문제 요약 (선생님 화면에만)
+    const lines = [nextLine(room), qlistLine(room)].filter(Boolean);
+    $('g-nextline').textContent = lines.join('\n');
+    $('g-nextline').hidden = !lines.length;
+    if (nextPanel && $('dlg-next').open) nextPanel.update();
+  }
   renderAction();
 }
 
@@ -487,6 +496,7 @@ function renderSide() {
   if (!sideOpen) return;
   const mafia = isMafia(room);
   const goal = room.settings.missions;
+  box.append(awayLegend());
   for (const p of room.players) {
     const row = document.createElement('div');
     row.className = 'side-row';
@@ -496,7 +506,7 @@ function renderSide() {
     const who = document.createElement('span');
     who.className = 'who';
     who.textContent = `${p.name} · ${playerLabel(p.color, p.character)}`;
-    row.append(dot, who);
+    row.append(...awayMark(p), dot, who);
     const tag = (text, cls) => {
       const s = document.createElement('span');
       s.className = 'tag' + (cls ? ' ' + cls : '');
@@ -525,6 +535,37 @@ function renderSide() {
     box.append(row);
   }
 }
+
+// ───────────── 딴짓 표시 (선생님에게만: 서버가 선생님 연결에만 'away' 를 보낸다) ─────────────
+let awayInfo = new Map(); // id → { away, ms, at(받은 때) }
+const awayMs = (a) => a.ms + (a.away ? Date.now() - a.at : 0);
+// 이름 앞 작은 점 🟢/🔴 + 🔴 이면 이번 판 합계 (끊긴 학생은 점 없이 지금 표시 그대로)
+function awayMark(p) {
+  if (!p.connected) return [];
+  const a = awayInfo.get(p.id);
+  const away = !!(a && a.away);
+  const dot = document.createElement('span');
+  dot.className = 'away-dot' + (away ? ' is-away' : '');
+  dot.title = away ? '다른 화면' : '게임 화면 보는 중';
+  dot.setAttribute('aria-label', dot.title);
+  if (!away) return [dot];
+  const t = document.createElement('span');
+  t.className = 'away-time';
+  t.textContent = mmss(awayMs(a));
+  return [dot, t];
+}
+function awayLegend() {
+  const p = document.createElement('p');
+  p.className = 'away-legend';
+  const g = document.createElement('span');
+  g.className = 'away-dot';
+  const r = document.createElement('span');
+  r.className = 'away-dot is-away';
+  p.append(g, ' 게임 화면 보는 중 · ', r, ' 다른 화면');
+  return p;
+}
+const anyAway = () => [...awayInfo.values()].some((a) => a.away);
+
 function setRoles(v) {
   showRoles = v;
   $('g-roles').setAttribute('aria-pressed', String(v));
@@ -945,6 +986,53 @@ function toast(msg) {
   toastTimer = setTimeout(() => el.classList.remove('show'), 3200);
 }
 
+// ───────────── 딴짓 표시: 학생 화면 (10 명세 C) ─────────────
+// 탭이 숨겨지면 바로, 창을 떠난 지 3초가 넘으면 '다른 화면'. 바뀔 때만 서버로 {t:'focus', away}.
+let nextPanel = null; // 게임 중 [다음 판 설정] 창 내용
+let awaySent = null; // 서버에 마지막으로 알린 값 (null = 아직)
+let blurAway = false; // 창을 떠난 지 3초가 넘었다
+let blurTimer = 0;
+const isAwayNow = () => document.hidden || blurAway;
+function reportAway() {
+  if (!session || session.role !== 'player' || !ws || ws.readyState !== WebSocket.OPEN) return;
+  const v = isAwayNow();
+  if (v === awaySent) return;
+  awaySent = v;
+  ws.send(JSON.stringify({ t: 'focus', away: v }));
+}
+function watchFocus() {
+  if (TEACHER_PAGE) return;
+  const back = () => {
+    clearTimeout(blurTimer);
+    blurAway = false;
+    reportAway();
+  };
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      clearTimeout(blurTimer);
+      reportAway();
+    } else if (document.hasFocus()) back();
+  });
+  window.addEventListener('blur', () => {
+    clearTimeout(blurTimer);
+    blurTimer = setTimeout(() => {
+      if (document.hasFocus()) return;
+      blurAway = true; // 주소창 클릭처럼 잠깐 떠난 것은 무시
+      reportAway();
+    }, AWAY.blurMs);
+  });
+  window.addEventListener('focus', () => {
+    if (!document.hidden) back();
+  });
+}
+// 선생님: 받은 딴짓 정보로 대기방 목록·참가자 상태판을 다시 그린다
+function refreshAwayViews() {
+  if (!room || !session || session.role !== 'teacher') return;
+  if (room.phase === 'game') {
+    if (game) renderSide();
+  } else if (!$('view-teacher').hidden) renderLobbyPlayers();
+}
+
 // ───────────── 서버 연결 ─────────────
 function send(msg) {
   if (msg.t === (TEACHER_PAGE ? 'join' : 'create')) return; // 학생 페이지에서 방 만들기·선생님 페이지에서 학생 입장은 하지 않는다
@@ -1067,10 +1155,16 @@ const onMessage = {
   },
   joined(m) {
     saveSession({ code: m.code, token: m.token, role: 'player', id: m.id });
+    awaySent = false; // 서버는 처음에 '보고 있음'으로 둔다
+    reportAway();
   },
   resumed(m) {
     if ((m.role === 'teacher') !== TEACHER_PAGE) return goHome(); // 페이지와 다른 역할로는 이어받지 않는다
     saveSession({ ...session, role: m.role, id: m.id });
+    if (m.role === 'player') {
+      awaySent = null; // 다시 연결되면 지금 상태를 한 번 보낸다
+      reportAway();
+    }
   },
   room(m) {
     room = m;
@@ -1115,6 +1209,11 @@ const onMessage = {
     if (game) game.onEvent(m);
     onNewsEvent(m);
     if (room && room.phase === 'game') renderGameHud();
+  },
+  away(m) {
+    const at = Date.now();
+    awayInfo = new Map((m.list || []).map((a) => [a.id, { away: !!a.away, ms: Number(a.ms) || 0, at }]));
+    refreshAwayViews();
   },
   picked(m) {
     picked = new Set(m.ids || []);
@@ -1310,6 +1409,10 @@ function renderPlayers(container, opts) {
     el.querySelector('.kick')?.setAttribute('aria-label', `${p.name} 내보내기`);
     el.classList.toggle('off', !p.connected);
     el.classList.toggle('me', session.id === p.id);
+    if (opts.away) {
+      const name = el.querySelector('.name');
+      name.prepend(...awayMark(p));
+    }
   }
   for (const el of have.values()) el.remove();
   if (!room.players.length) {
@@ -1375,7 +1478,7 @@ function renderTeacher() {
   $('t-report').hidden = !room.recordCount;
   // 퀴즈 문제 상태
   const qs = room.qset;
-  $('q-status').textContent = qs ? `${qs.title} · ${qs.count}문제` : '아직 문제가 없어요. 엑셀 파일을 올려 주세요.';
+  $('q-status').textContent = room.qlist ? qlistLine(room) + (qs ? ` · ${qs.count}문제` : '') : qs ? `${qs.title} · ${qs.count}문제` : '아직 문제가 없어요. 엑셀 파일을 올려 주세요.';
   const wanted = count * room.settings.missions;
   $('q-warn').textContent =
     qs && qs.count < room.settings.missions
@@ -1411,9 +1514,19 @@ function renderTeacher() {
       : !qs
         ? '퀴즈 문제를 올리면 시작할 수 있어요.'
         : balance + ' 게임 중에도 들어올 수 있어요.';
+  renderLobbyPlayers();
+  // 판마다 문제 바꾸기 (방에 목록이 있거나, 내 문제 목록에 체크한 세트가 2개 이상일 때만)
+  const can = canRotate(room);
+  const rsel = $('t-qrotate');
+  if (document.activeElement !== rsel) rsel.value = room.qlist ? room.qlist.order : 'off';
+  rsel.disabled = !can;
+  $('t-qrotate-hint').textContent = can ? (room.qlist ? `목록 ${room.qlist.count}세트` : '켜면 내 문제 목록에서 체크한 세트를 보내요') : '선생님 첫 화면 「내 문제 목록」에서 세트를 2개 이상 체크하면 켤 수 있어요';
+}
+function renderLobbyPlayers() {
   renderPlayers($('t-players'), {
     size: 120,
     kick: true,
+    away: true,
     empty: '아직 아무도 없어요. 학생들에게 방 번호를 알려 주세요!',
   });
 }
@@ -1573,7 +1686,35 @@ function init() {
     sideOpen = !sideOpen;
     if (room && room.phase === 'game') renderSide();
   });
-  const qsetApi = initQset({ toast, onConfirm: (set) => send({ t: 'questions', set }) });
+  const qsetApi = initQset({
+    toast,
+    onConfirm: (set) => {
+      // 문제 하나를 직접 확정하면 판마다 문제 바꾸기는 끈다 (그대로 두면 판이 끝날 때 목록의 세트로 바뀌어 버린다)
+      if (room && room.qlist) {
+        send({ t: 'qlistOff' });
+        toast('판마다 문제 바꾸기를 끄고 이 문제로 바꿨어요.');
+      }
+      send({ t: 'questions', set });
+    },
+  });
+  // 게임 중 [다음 판 설정] 창 (nextset.js)
+  nextPanel = buildNextPanel({ send, toast, getRoom: () => room });
+  $('nx-body').append(nextPanel.el);
+  $('g-next-btn').addEventListener('click', () => {
+    setTeacherMenu(false);
+    nextPanel.update();
+    $('dlg-next').showModal();
+  });
+  $('nx-close').addEventListener('click', () => $('dlg-next').close());
+  $('t-qrotate').addEventListener('change', (e) => {
+    if (room) toast(applyRotate(room, send, e.target.value));
+  });
+  // 내 문제 목록이 바뀌면 (같은 브라우저의 첫 화면·다른 탭) 판마다 문제 바꾸기 칸을 다시 그린다
+  const qlibChanged = () => room && session && session.role === 'teacher' && room.phase === 'lobby' && renderTeacher();
+  window.addEventListener(QLIB_EVENT, qlibChanged);
+  window.addEventListener('storage', (e) => e.key === 'sg-qlib' && qlibChanged());
+  setInterval(() => anyAway() && refreshAwayViews(), 1000); // 다른 화면 시간 합계를 1초마다 늘려 보여 준다
+  watchFocus();
   if (TEACHER_PAGE) teacherSetup = initTeacherSetup({ send, toast, showMsg: showCreateMsg, qset: qsetApi });
   mission = initMission({
     send,

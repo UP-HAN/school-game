@@ -10,7 +10,8 @@ const ALL = '';
 export const fileUrl = (file) => new URL(`./bank/${encodeURIComponent(file)}`, import.meta.url).href;
 
 /**
- * opts: { toast(msg), onPick(items, title, what) }  — 고른 세트의 문제를 넘겨준다
+ * opts: { toast(msg), onPick(items, title, what), onLib?(items, title) }  — 고른 세트의 문제를 넘겨준다
+ *   onLib 가 있으면 줄마다 [내 목록에 담기] 버튼이 더 생긴다 (창은 닫지 않아 여러 세트를 이어서 담을 수 있다)
  * 돌려주는 것: { open() }
  */
 export function initBank(opts) {
@@ -64,18 +65,28 @@ export function initBank(opts) {
         down.textContent = '엑셀 받기';
         down.href = fileUrl(s.file);
         down.download = s.file;
-        row.append(info, pick, down);
+        row.append(info, pick);
+        if (opts.onLib) {
+          const lib = document.createElement('button');
+          lib.type = 'button';
+          lib.className = 'btn small';
+          lib.textContent = '내 목록에 담기';
+          lib.addEventListener('click', () => choose(s, lib, true));
+          row.append(lib);
+        }
+        row.append(down);
         return row;
       })
     );
   }
 
-  async function choose(s, btn) {
+  async function choose(s, btn, toLib = false) {
     btn.disabled = true;
     try {
       const res = await fetch(fileUrl(s.file));
       if (!res.ok) throw new Error('이 세트 파일을 찾지 못했어요.');
       const { items } = await readQuestionFile(new File([await res.blob()], s.file));
+      if (toLib) return opts.onLib(items, s.title);
       dlg.close();
       opts.onPick(items, s.title, `"${s.title}"에서`);
     } catch (err) {

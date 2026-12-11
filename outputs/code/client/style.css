@@ -919,3 +919,37 @@ body[data-role="teacher"] .home-card > #create-form { grid-column: auto; grid-ro
 @media (max-width: 420px) {
   .ts-set { grid-template-columns: 1fr; }
 }
+/* ───── 10 명세: 다음 판 설정 · 내 문제 목록 · 딴짓 표시 ───── */
+/* 딴짓 표시: 이름 앞 작은 점 (초록 = 게임 화면 보는 중, 빨강 = 다른 화면) — 선생님 화면에만 */
+.away-dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; background: #3fbf6b; border: 2px solid var(--ink); vertical-align: -1px; flex: none; margin-right: 4px; }
+.away-dot.is-away { background: #ff4d4d; }
+.away-time { font-size: .8rem; font-weight: 700; color: #b23a3a; margin-right: 4px; flex: none; }
+.away-legend { margin: 0 0 4px; font-size: .8rem; color: var(--muted); }
+.player .name .away-dot { width: 11px; height: 11px; }
+/* 게임 중 선생님: 다음 판 설정·문제 목록 요약 */
+.nx-line { white-space: pre-line; text-align: right; max-width: 46vw; font-size: .85rem; line-height: 1.35; background: #fff3d6; }
+/* 다음 판 설정 판 (선생님 페이지 창 · 관제탑 칸) */
+.nx-panel { display: grid; gap: 8px; }
+.nx-note { margin: 0; padding: 6px 10px; border-radius: 10px; background: #fff3d6; border: 2px solid var(--ink); font-weight: 700; }
+.nx-field { display: grid; gap: 4px; margin: 0; font-weight: 700; }
+.nx-field select { margin: 0; }
+.nx-check { font-weight: 700; }
+.nx-rhint { margin: 0; }
+.nx-sum { margin: 0; font-weight: 700; color: #b2492b; }
+.nx-q { color: var(--ink); }
+.nx-foot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.nx-foot .nx-sum { flex: 1; }
+/* 내 문제 목록 상자 (선생님 첫 화면 ①) */
+.ql-box { display: grid; gap: 10px; padding: 14px 16px; border: 3px dashed var(--ink); border-radius: 16px; background: #fffdf6; }
+.ql-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ql-head h3 { margin: 0; font-size: 1.15rem; flex: 1; }
+.ql-rotate { display: flex; align-items: center; gap: 8px; margin: 0; font-weight: 700; white-space: nowrap; }
+.ql-rotate select { margin: 0; min-height: 44px; width: auto; font-size: 1rem; border-width: 3px; }
+.ql-box .hint { margin: 0; }
+.ql-rows { display: grid; gap: 6px; }
+.ql-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 4px 10px; background: #fff; border: 3px solid var(--ink); border-radius: 12px; }
+.ql-pick { flex: 1 1 260px; min-width: 0; margin: 0; cursor: pointer; }
+.ql-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ql-n { flex: none; font-size: .85rem; padding: 2px 10px; }
+.ql-row .btn.small { min-height: 44px; }
+.ql-note:empty { display: none; }

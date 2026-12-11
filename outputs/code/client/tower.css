@@ -88,3 +88,14 @@ body.tower.big-open { overflow: hidden; }
   .tw-game .tw-mapbox { min-height: 300px; }
 }
 .tw-big-wait { position: absolute; inset: 0; display: grid; place-items: center; font-size: 1.4rem; font-weight: 700; color: var(--paper, #fff6e5); background: #1b1638; }
+/* 10 명세: 문제 고르기 · 딴짓 표시 · 다음 판 설정 */
+.tw-qnow { font-size: .88rem; font-weight: 700; overflow-wrap: anywhere; }
+.tw-names .away-dot { width: 10px; height: 10px; margin-right: 3px; }
+.tw-awayline, .tw-nextsum { flex: none; margin: 0; font-size: .88rem; font-weight: 700; line-height: 1.35; }
+.tw-awayline { color: #b23a3a; }
+.tw-nextsum { color: #b2492b; }
+.tw-nextbox { position: absolute; inset: 52px 8px 8px 8px; z-index: 5; overflow: auto; display: grid; align-content: start; gap: 8px; padding: 10px 12px; background: var(--paper); border: 3px solid var(--ink); border-radius: 14px; box-shadow: 4px 4px 0 var(--ink); }
+.tw-nexthead { display: flex; align-items: center; gap: 8px; }
+.tw-nextbox .nx-panel { gap: 6px; font-size: .92rem; }
+.tw-nextbox .nx-field { grid-template-columns: auto 1fr; align-items: center; }
+.tw-nextbox .nx-field select { min-height: 38px; padding: 2px 8px; font-size: .92rem; border-width: 3px; }

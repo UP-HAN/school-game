@@ -11,6 +11,8 @@ import { renderMap, renderOverview } from './maprender.js';
 import { drawQr } from './qr.js';
 import { loadDraft, checkRows, toRow } from './qset.js';
 import { EXAMPLES, EXAMPLE_TITLE } from './examples.js';
+import { loadLib, checkedSets } from './qlib.js';
+import { buildNextPanel, nextLine, sendQlist, firstFirst, ROTATE_NAMES } from './nextset.js';
 
 const $ = (id) => document.getElementById(id);
 const MAX_ROOMS = 5;
@@ -76,6 +78,18 @@ const draft = loadDraft();
 let qset = checkRows(draft.rows, draft.title).set;
 const usingExample = !qset.questions.length;
 if (usingExample) qset = checkRows(EXAMPLES.map(toRow), EXAMPLE_TITLE).set;
+// 판마다 문제 바꾸기 (10 명세 B): 선생님 첫 화면에서 켜고 내 문제 목록에서 2세트 이상 체크했으면, 방을 만들 때 그 목록을 보낸다
+const rotateOrder = () => (['seq', 'random'].includes(setup.qRotate) && checkedSets().length >= 2 ? setup.qRotate : '');
+// 방 하나에 문제 보내기: 목록(판마다 바꾸기) 또는 세트 하나
+function sendQuestions(r, choice) {
+  const send = (msg) => sendTo(r, msg);
+  if (choice.rotate) {
+    sendQlist(send, choice.rotate, firstFirst(choice.rotate, checkedSets()));
+    return true;
+  }
+  if (r.room && r.room.qlist) send({ t: 'qlistOff' });
+  return send({ t: 'questions', set: choice.set });
+}
 
 function summary() {
   const mode = modeInfo(setup.mode);
@@ -89,10 +103,14 @@ function summary() {
     `${MINUTES.includes(setup.minutes) ? setup.minutes : 10}분`,
   ];
   if (setup.autoNext) parts.push(`끝나면 ${setup.autoNext}초 뒤 자동 시작`);
-  return `문제: ${qset.title} · ${qset.questions.length}문제 / ${parts.join(' · ')}`;
+  const order = rotateOrder();
+  const q = order
+    ? `문제: 내 문제 목록 체크한 ${checkedSets().length}세트 · 판마다 ${ROTATE_NAMES[order]} 바꾸기`
+    : `문제: ${qset.title} · ${qset.questions.length}문제`;
+  return `${q} / ${parts.join(' · ')}`;
 }
 $('tw-summary').textContent = summary();
-$('tw-example').hidden = !usingExample;
+$('tw-example').hidden = !usingExample || !!rotateOrder();
 
 // ───────────── 방 목록 ─────────────
 // 방 하나: { n(화면 번호), code, token, ws, status, room, roomAt, pos(Map id→[x,y]), msg, cell(칸 DOM), ui(칸 안 요소들) }
@@ -216,8 +234,8 @@ function onMessage(r, ws, ev) {
       r.code = m.code;
       r.token = m.token;
       r.status = 'live';
-      // 지금 선생님 페이지와 같은 순서의 메시지: 문제 세트 → 설정
-      sendTo(r, { t: 'questions', set: qset });
+      // 지금 선생님 페이지와 같은 순서의 메시지: 문제 세트(또는 판마다 바꿀 목록) → 설정
+      sendQuestions(r, rotateOrder() ? { rotate: rotateOrder() } : { set: qset });
       sendTo(r, settingsMsg);
       render(r);
       break;
@@ -240,6 +258,13 @@ function onMessage(r, ws, ev) {
     case 'state':
       for (const row of m.p || []) r.pos.set(row[0], [row[1], row[2]]);
       break;
+    case 'away': {
+      // 딴짓 표시 (선생님 연결에만 온다)
+      const at = Date.now();
+      r.away = new Map((m.list || []).map((a) => [a.id, { away: !!a.away, ms: Number(a.ms) || 0, at }]));
+      render(r);
+      break;
+    }
     case 'closed':
       if (r.closing) return dropRoom(r);
       r.status = 'gone';
@@ -363,6 +388,26 @@ function buildLobby(r) {
     label.append(box, span);
     return { box, label, span };
   };
+  // 문제 고르기: 체크한 세트 돌려쓰기 또는 내 문제 목록의 세트 하나 (이 방에만)
+  const qSel = el('select', 'tw-map');
+  qSel.setAttribute('aria-label', '이 방 문제 고르기');
+  qSel.addEventListener('focus', () => fillQSel(qSel, r));
+  qSel.addEventListener('change', () => {
+    const v = qSel.value;
+    qSel.value = '';
+    if (!v) return;
+    let ok;
+    if (v === 'rot-seq' || v === 'rot-random') ok = sendQuestions(r, { rotate: v.slice(4) });
+    else {
+      const it = loadLib().items.find((x) => x.id === v);
+      if (it) ok = sendQuestions(r, { set: { title: it.title, questions: it.questions } });
+      else if (v === 'draft') ok = sendQuestions(r, { set: qset });
+    }
+    toast(ok ? `방 ${r.n}의 문제를 바꿨어요.` : '이 방은 지금 연결이 없어요.');
+  });
+  const qLabel = el('label', 'tw-maplabel', '문제 ');
+  qLabel.append(qSel);
+  const qNow = el('p', 'tw-qnow');
   const autoMap = check('자동 시작할 때 맵 무작위', 'autoMap');
   const noRepeat = check('지난 판 잠귀신은 빼고 뽑기', 'noRepeat');
   const start = btn('primary', '시작', () => {
@@ -373,16 +418,63 @@ function buildLobby(r) {
   const auto = el('p', 'tw-auto');
   const row = el('div', 'tw-btns');
   row.append(start, btn('', '크게 보기', () => openBig(r)), btn('danger', '방 닫기', () => closeRoom(r)));
-  side.append(count, names, row, why, auto, modeLabel, mapLabel, autoLabel, autoMap.label, noRepeat.label);
+  side.append(count, names, row, why, auto, qNow, qLabel, modeLabel, mapLabel, autoLabel, autoMap.label, noRepeat.label);
   body.append(qrBox, side);
-  Object.assign(r.ui, { qr, qrBox, count, names, mapSel, modeSel, autoSel, autoMap, noRepeat, start, why, auto, qrCode: '' });
+  fillQSel(qSel, r);
+  Object.assign(r.ui, { qr, qrBox, count, names, mapSel, modeSel, autoSel, autoMap, noRepeat, start, why, auto, qSel, qNow, qrCode: '' });
+}
+// 문제 고르기 목록 (누를 때마다 내 문제 목록을 다시 읽는다)
+function fillQSel(sel, r) {
+  const items = loadLib().items;
+  const n = checkedSets().length;
+  sel.replaceChildren(new Option('바꾸기…', ''));
+  if (n >= 2) {
+    sel.add(new Option(`체크한 ${n}세트 돌려쓰기 (순서대로)`, 'rot-seq'));
+    sel.add(new Option(`체크한 ${n}세트 돌려쓰기 (무작위)`, 'rot-random'));
+  }
+  for (const it of items) sel.add(new Option(`${it.title} (${it.questions.length}문제)`, it.id));
+  sel.add(new Option(`처음 문제: ${qset.title}`, 'draft'));
+  sel.value = '';
+  sel.disabled = r.status !== 'live';
+}
+// 이름 앞 작은 점 (초록 = 게임 화면 보는 중, 빨강 = 다른 화면). 끊긴 학생은 '(끊김)'
+function namesWithDots(box, r, players) {
+  box.replaceChildren();
+  players.forEach((p, i) => {
+    if (i) box.append(' · ');
+    if (p.connected) {
+      const a = r.away && r.away.get(p.id);
+      const dot = el('span', 'away-dot' + (a && a.away ? ' is-away' : ''));
+      dot.title = a && a.away ? '다른 화면' : '게임 화면 보는 중';
+      box.append(dot, p.name);
+    } else box.append(`${p.name}(끊김)`);
+  });
+}
+// 이 방에 지금 들어 있는 문제 세트 제목과 N/M
+function qNowText(room) {
+  const ql = room.qlist;
+  const title = room.qset ? room.qset.title : '아직 없음';
+  if (!ql) return `문제: ${title}`;
+  const how = ql.order === 'random' ? '무작위' : '순서대로';
+  return ql.index < 0 ? `문제: ${title} · 다음 판부터 목록 ${ql.count}세트 (${how})` : `문제: ${title} · ${ql.index + 1}/${ql.count} (${how})`;
 }
 
 // 게임 중 칸: 작은 지도(캐시한 그림 + 점) · 숫자 줄 · 판 끝 결과 줄
 function buildGame(r) {
   const { body, tools } = r.ui;
   body.replaceChildren();
-  tools.replaceChildren(btn('', '크게 보기', () => openBig(r)));
+  // 다음 판 설정: 칸 위에 겹치는 작은 판 (nextset.js)
+  const panel = buildNextPanel({ send: (msg) => sendTo(r, msg) || toast('이 방은 지금 연결이 없어요.'), toast, getRoom: () => r.room });
+  const nextBox = el('div', 'tw-nextbox');
+  nextBox.hidden = true;
+  const nextHead = el('div', 'tw-nexthead');
+  nextHead.append(el('b', '', `방 ${r.n} 다음 판 설정`), el('span', 'grow'), btn('primary', '닫기', () => (nextBox.hidden = true)));
+  nextBox.append(nextHead, panel.el);
+  const nextBtn = btn('', '다음 판 설정', () => {
+    nextBox.hidden = !nextBox.hidden;
+    panel.update();
+  });
+  tools.replaceChildren(nextBtn, btn('', '크게 보기', () => openBig(r)));
   body.className = 'tw-body tw-game';
   const mapBox = el('div', 'tw-mapbox');
   const cv = el('canvas', 'tw-mapcv');
@@ -400,8 +492,10 @@ function buildGame(r) {
   const time = el('span', 'tw-time');
   const who = el('span', 'tw-who');
   nums.append(dawn, time, who);
-  body.append(mapBox, nums);
-  Object.assign(r.ui, { cv, hid, over, overText, overAuto, dawn, time, who });
+  const awayLine = el('p', 'tw-awayline');
+  const nextSum = el('p', 'tw-nextsum');
+  body.append(mapBox, nums, awayLine, nextSum, nextBox);
+  Object.assign(r.ui, { cv, hid, over, overText, overAuto, dawn, time, who, awayLine, nextSum, nextBox, panel });
 }
 
 const STATUS_TEXT = { creating: '만드는 중…', retry: '다시 연결 중…', big: '크게 보는 중', gone: '방이 닫혔어요' };
@@ -495,7 +589,10 @@ function renderLobby(r) {
     ui.qrBox.hidden = !drawQr(ui.qr, inviteUrl(room.code).href, { scale: 6 });
   }
   ui.count.textContent = `학생 ${room.players.length}/${LIMITS.maxPlayers}명`;
-  ui.names.textContent = room.players.length ? room.players.map((p) => (p.connected ? p.name : `${p.name}(끊김)`)).join(' · ') : 'QR코드를 찍거나 방 번호를 넣으면 들어와요';
+  if (room.players.length) namesWithDots(ui.names, r, room.players);
+  else ui.names.textContent = 'QR코드를 찍거나 방 번호를 넣으면 들어와요';
+  ui.qNow.textContent = qNowText(room);
+  if (document.activeElement !== ui.qSel) ui.qSel.disabled = r.status !== 'live';
   const st = room.settings;
   const off = r.status !== 'live';
   if (document.activeElement !== ui.mapSel) ui.mapSel.value = st.map;
@@ -568,6 +665,18 @@ function renderGame(r) {
   ui.who.textContent = `학생 ${students} · ${mafia ? '꿈도둑' : '잠귀신'} ${chasers} · 꿈에 빠짐 ${asleep}`;
   ui.over.hidden = !room.over;
   if (room.over) ui.overText.textContent = overText(room);
+  // 딴짓 표시: 다른 화면을 보는 학생 수와 이름 (최대 5명)
+  const away = room.players.filter((p) => p.connected && r.away && r.away.get(p.id) && r.away.get(p.id).away);
+  ui.awayLine.replaceChildren();
+  if (away.length) {
+    const names = away.slice(0, 5).map((p) => p.name).join(' · ') + (away.length > 5 ? ` 외 ${away.length - 5}명` : '');
+    ui.awayLine.append(el('span', 'away-dot is-away'), `다른 화면 ${away.length}명: ${names}`);
+  }
+  ui.awayLine.hidden = !away.length;
+  const nl = [nextLine(room), room.qlist ? qNowText(room) : ''].filter(Boolean).join(' / ');
+  ui.nextSum.textContent = nl;
+  ui.nextSum.hidden = !nl;
+  if (!ui.nextBox.hidden) ui.panel.update();
   ui.hid.hidden = showDots;
   refreshClock(r);
   ensureMap(room.settings.map);

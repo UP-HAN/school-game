@@ -48,6 +48,30 @@
             <button id="ts-export" class="btn small" type="button">엑셀로 저장</button>
             <button id="ts-clear" class="btn small danger" type="button">모두 지우기</button>
           </div>
+
+          <!-- 내 문제 목록: 세트 여러 개를 이 브라우저에 담아 두고, 체크한 세트를 판마다 바꿔 쓴다 (client/qlib.js) -->
+          <div id="ql-box" class="ql-box" role="group" aria-labelledby="ql-h">
+            <div class="ql-head">
+              <h3 id="ql-h">📂 내 문제 목록 <small id="ql-count" class="hint"></small></h3>
+              <label class="ql-rotate">판마다 문제 바꾸기
+                <select id="ql-rotate"><option value="off">끄기</option><option value="seq">순서대로</option><option value="random">무작위</option></select>
+              </label>
+            </div>
+            <p class="hint">세트를 여러 개 담아 두고 <b>체크</b>한 뒤 「판마다 문제 바꾸기」를 켜면, 판이 끝날 때마다 다른 세트로 바뀌어요. 이 목록은 <b>이 컴퓨터(브라우저)에만</b> 저장돼요. 다른 컴퓨터에서 쓰려면 [목록 파일로 저장] 한 파일을 가져가세요.</p>
+            <div class="ts-tools">
+              <button id="ql-upload" class="btn accent small" type="button">엑셀 여러 개 올리기</button>
+              <button id="ql-bank" class="btn small" type="button">📚 문제 은행에서 담기</button>
+              <button id="ql-draft" class="btn small" type="button">지금 편집 중인 문제 담기</button>
+              <span class="grow"></span>
+              <button id="ql-export" class="btn small" type="button">목록 파일로 저장</button>
+              <button id="ql-import" class="btn small" type="button">목록 파일 불러오기</button>
+              <input id="ql-files" type="file" accept=".xlsx" multiple hidden>
+              <input id="ql-json" type="file" accept=".json,application/json" hidden>
+            </div>
+            <div id="ql-rows" class="ql-rows"></div>
+            <p id="ql-rotate-hint" class="hint"></p>
+            <p id="ql-note" class="hint ql-note"></p>
+          </div>
         </section>
 
         <!-- ② 놀이 방법 -->
