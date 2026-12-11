@@ -56,6 +56,34 @@ let lastView = 'home';
 function show(view) {
   lastView = view;
   for (const v of ['home', 'teacher', 'student', 'game']) $('view-' + v).hidden = v !== view;
+  syncWakeLock();
+}
+
+// ───────────── 화면 꺼짐 막기 (학생) ─────────────
+// 회의·투표처럼 한참 기기를 안 만지면 태블릿·노트북 화면이 저절로 꺼지고(탭 숨김) '딴짓'으로 잘못 보인다.
+// 대기방·게임 화면에 있는 동안은 화면이 꺼지지 않게 해 둔다. 지원하지 않는 브라우저는 조용히 넘어간다.
+let wakeLock = null;
+let wakeAsking = false;
+async function syncWakeLock() {
+  const want = !TEACHER_PAGE && (lastView === 'student' || lastView === 'game') && !document.hidden;
+  if (!want) {
+    if (wakeLock) wakeLock.release().catch(() => {});
+    wakeLock = null;
+    return;
+  }
+  if (wakeLock || wakeAsking || !('wakeLock' in navigator)) return;
+  wakeAsking = true;
+  try {
+    const lock = await navigator.wakeLock.request('screen');
+    wakeLock = lock;
+    lock.addEventListener('release', () => {
+      if (wakeLock === lock) wakeLock = null;
+    });
+  } catch {
+    /* 배터리 절약 모드 등으로 거절되면 그냥 둔다 */
+  } finally {
+    wakeAsking = false;
+  }
 }
 const modeOf = () => (room && room.settings && room.settings.mode) || 'sleep-tag';
 const T = () => terms(modeOf());
@@ -1002,12 +1030,15 @@ function reportAway() {
 }
 function watchFocus() {
   if (TEACHER_PAGE) return;
+  // 처음 거절된 브라우저(사용자 동작이 있어야 하는 곳)를 위해 화면을 만질 때도 한 번 더 걸어 본다
+  document.addEventListener('pointerdown', () => syncWakeLock(), { passive: true });
   const back = () => {
     clearTimeout(blurTimer);
     blurAway = false;
     reportAway();
   };
   document.addEventListener('visibilitychange', () => {
+    syncWakeLock(); // 탭이 숨겨지면 브라우저가 풀어 버리므로 돌아오면 다시 건다
     if (document.hidden) {
       clearTimeout(blurTimer);
       reportAway();

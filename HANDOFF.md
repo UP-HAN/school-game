@@ -235,3 +235,9 @@
 ## 5-17. 선생님 따라하기 설명서(PDF)·선생님 영상 v2 (2026-12-11)
 - 설명서 `client/guide/teacher-manual.pdf`(A4 28쪽, 42단계, 6MB): 선생님 페이지 [놀이 방법 보기] 창과 guide.html 선생님 탭에서 내려받기. 만들기: `outputs/manual/work/` (cap-*.mjs 캡처 → annot.mjs 빨간 박스 → build.mjs PDF). 큰 그림 폴더는 .gitignore(스크립트로 다시 만듦). 서버 정적 파일에 .pdf 형식 추가(server/index.js) → 반영 때 서버 다시 켜야 함.
 - 선생님 영상 v2(2분 2초, 18장면): `outputs/video/guide/capture/teacher2*.mjs`, `work/teacher2.html`, 보고 `outputs/13-report-teacher-video-v2.md`. 옛 영상은 `work/old/`(git 제외, git 기록에는 있음).
+- 5-16·5-17 은 2026-12-11 운영 서버에 반영(서버 다시 켬, 7b811a5).
+
+## 5-18. 딴짓 잘못 표시 줄이기: 화면 꺼짐 막기 (2026-12-11)
+- 증상(선생님 제보): 딴짓을 안 하는데 가끔 🔴, 특히 투표(회의) 화면. 코드 흐름(탭 숨김·3초 창 이탈·재연결)에는 잘못이 없었고, 회의 중 한참 기기를 안 만져서 태블릿·노트북 화면이 저절로 꺼짐 → 탭 숨김 → 🔴 으로 판단(추정, 실제 기기로는 확인 못 함).
+- 고침: `client/app.js` `syncWakeLock()` — 학생 페이지가 대기방·게임 화면에 있는 동안 `navigator.wakeLock.request('screen')`(화면 꺼짐 막기). 탭이 다시 보이면·화면을 만지면 다시 건다. 선생님 페이지는 걸지 않는다. 지원 안 하는 브라우저(옛 아이패드 사파리 16.4 미만 등)·배터리 절약 모드에서는 그대로 꺼질 수 있다.
+- 클라이언트만 바뀜 → 반영은 `git pull` 만(서버 다시 켤 필요 없음, 학생은 새로 고침해야 적용).
