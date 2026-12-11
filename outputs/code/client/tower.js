@@ -5,7 +5,7 @@
 //    선생님 페이지가 resume 하면 서버가 관제탑 연결을 4000 'replaced' 로 닫는다 → 다시 연결하지 않는다.
 //    [관제탑으로 돌아가기] → iframe 을 없애고 같은 code·token 으로 다시 resume, 그 뒤 sessionStorage 키를 지운다.
 //  - 비밀번호는 bad_password 가 오면 칸을 보여 주고, 이 페이지 메모리에만 둔다 (저장하지 않음).
-import { COLORS, MODES, MAPS, LIMITS, MINUTES } from './shared/config.js';
+import { COLORS, MODES, MAPS, LIMITS, MINUTES, AUTO_NEXT } from './shared/config.js';
 import { buildGrid, floorPanels } from './shared/mapgrid.js';
 import { renderMap, renderOverview } from './maprender.js';
 import { drawQr } from './qr.js';
@@ -336,6 +336,33 @@ function buildLobby(r) {
   });
   const mapLabel = el('label', 'tw-maplabel', '맵 ');
   mapLabel.append(mapSel);
+  // 모드 · 끝나면 자동 시작 · 맵 무작위 · 지난 판 술래 빼기 (이 방에만 보낸다)
+  const set = (msg) => {
+    if (!sendTo(r, { t: 'settings', ...msg })) toast('이 방은 지금 연결이 없어요.');
+  };
+  const modeSel = el('select', 'tw-map');
+  modeSel.setAttribute('aria-label', '모드 고르기');
+  for (const m of MODES) modeSel.add(new Option(m.name, m.id));
+  modeSel.addEventListener('change', () => set({ mode: modeSel.value }));
+  const modeLabel = el('label', 'tw-maplabel', '모드 ');
+  modeLabel.append(modeSel);
+  const autoSel = el('select', 'tw-map');
+  autoSel.setAttribute('aria-label', '끝나면 자동 시작');
+  for (const n of AUTO_NEXT) autoSel.add(new Option(n ? `${n}초 뒤` : '끄기', String(n)));
+  autoSel.addEventListener('change', () => set({ autoNext: Number(autoSel.value) }));
+  const autoLabel = el('label', 'tw-maplabel', '끝나면 자동 시작 ');
+  autoLabel.append(autoSel);
+  const check = (text, key) => {
+    const box = el('input');
+    box.type = 'checkbox';
+    box.addEventListener('change', () => set({ [key]: box.checked }));
+    const label = el('label', 'tw-check');
+    const span = el('span', '', text);
+    label.append(box, span);
+    return { box, label, span };
+  };
+  const autoMap = check('자동 시작할 때 맵 무작위', 'autoMap');
+  const noRepeat = check('지난 판 잠귀신은 빼고 뽑기', 'noRepeat');
   const start = btn('primary', '시작', () => {
     r.msg = '';
     sendTo(r, { t: 'start' });
@@ -344,9 +371,9 @@ function buildLobby(r) {
   const auto = el('p', 'tw-auto');
   const row = el('div', 'tw-btns');
   row.append(start, btn('', '크게 보기', () => openBig(r)), btn('danger', '방 닫기', () => closeRoom(r)));
-  side.append(count, names, mapLabel, row, why, auto);
+  side.append(count, names, row, why, auto, modeLabel, mapLabel, autoLabel, autoMap.label, noRepeat.label);
   body.append(qrBox, side);
-  Object.assign(r.ui, { qr, qrBox, count, names, mapSel, start, why, auto, qrCode: '' });
+  Object.assign(r.ui, { qr, qrBox, count, names, mapSel, modeSel, autoSel, autoMap, noRepeat, start, why, auto, qrCode: '' });
 }
 
 // 게임 중 칸: 작은 지도(캐시한 그림 + 점) · 숫자 줄 · 판 끝 결과 줄
@@ -431,8 +458,17 @@ function renderLobby(r) {
   }
   ui.count.textContent = `학생 ${room.players.length}/${LIMITS.maxPlayers}명`;
   ui.names.textContent = room.players.length ? room.players.map((p) => (p.connected ? p.name : `${p.name}(끊김)`)).join(' · ') : 'QR코드를 찍거나 방 번호를 넣으면 들어와요';
-  if (document.activeElement !== ui.mapSel) ui.mapSel.value = room.settings.map;
-  ui.mapSel.disabled = r.status !== 'live';
+  const st = room.settings;
+  const off = r.status !== 'live';
+  if (document.activeElement !== ui.mapSel) ui.mapSel.value = st.map;
+  if (document.activeElement !== ui.modeSel) ui.modeSel.value = st.mode;
+  if (document.activeElement !== ui.autoSel) ui.autoSel.value = String(st.autoNext || 0);
+  ui.autoMap.box.checked = !!st.autoMap && !!st.autoNext;
+  ui.noRepeat.box.checked = !!st.noRepeat;
+  ui.noRepeat.span.textContent = `지난 판 ${modeInfo(st.mode).chaser}은 빼고 뽑기`;
+  ui.autoMap.label.title = st.autoNext ? '' : '끝나면 자동 시작을 켜야 쓸 수 있어요';
+  for (const c of [ui.mapSel, ui.modeSel, ui.autoSel, ui.noRepeat.box]) c.disabled = off;
+  ui.autoMap.box.disabled = off || !st.autoNext;
   const why = startBlock(r);
   ui.start.disabled = !!why;
   ui.why.textContent = why;
@@ -654,7 +690,26 @@ function openBig(r) {
   const frame = el('iframe');
   frame.title = `방 ${r.n} 선생님 화면`;
   frame.src = pageUrl('./teacher/').href;
-  $('tw-big-frame').replaceChildren(frame);
+  // 선생님 페이지가 방을 이어받기 전에는 첫 화면이 잠깐 보이므로, 대기방·게임 화면이 뜰 때까지 가려 둔다
+  const wait = el('div', 'tw-big-wait', '방을 여는 중…');
+  frame.style.visibility = 'hidden';
+  $('tw-big-frame').replaceChildren(frame, wait);
+  const opened = Date.now();
+  const reveal = () => {
+    if (bigRoom !== r || !frame.isConnected) return;
+    let ready = false;
+    try {
+      const d = frame.contentDocument;
+      ready = !!d && ['view-teacher', 'view-game'].some((id) => d.getElementById(id) && !d.getElementById(id).hidden);
+    } catch {
+      ready = true; // 읽을 수 없으면 그냥 보여 준다
+    }
+    if (ready || Date.now() - opened > 8000) {
+      frame.style.visibility = '';
+      wait.remove();
+    } else setTimeout(reveal, 60);
+  };
+  setTimeout(reveal, 60);
   $('tw-big').hidden = false;
   document.body.classList.add('big-open');
 }
