@@ -9,10 +9,11 @@ import { WebSocketServer } from 'ws';
 import {
   COLORS, CHARACTERS, MODES, MAPS, LIMITS, GAME, CHASE, MINUTES, MAFIA, MEETINGS, FOG, LOOT, ITEMS, ITEM_POOLS, ENERGY, STREAK,
   chaserCount, maxChasers, modeOf, stageValue, lootCount, CHASER_SPEED, CHASER_SPEED_DEFAULT, chaserSpeedOf, TAG_COOLDOWNS, tagCooldownMs, lootPool, AUTO_NEXT, AUTO_LOBBY_MS,
-  NOW_SETTING_KEYS, QLIST_MAX, AWAY,
+  NOW_SETTING_KEYS, QLIST_MAX, AWAY, MINI,
 } from '../shared/config.js';
 import { buildGrid, canStand, touchesRect, spawnPoint, validateMap, roomAt, distToRect, lootFurniture, floorAt, darkVisionAt } from '../shared/mapgrid.js';
 import { sanitizeSet, isCorrect } from '../shared/questions.js';
+import { createMini } from './minigames.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = Number(process.env.PORT) || 3000;
@@ -40,7 +41,7 @@ function stripBase(pathname) {
 
 // 시험용 시간 줄이기 (자동 시험 npm test 만 쓴다. 실제 수업에서는 비워 둔다).
 // 환경변수 TEST_OVERRIDES = {
-//   "chase"·"mafia"·"fog"·"loot"·"streak"·"energy"·"items": 같은 이름 묶음(config.js) 일부,
+//   "chase"·"mafia"·"fog"·"loot"·"streak"·"energy"·"items"·"mini": 같은 이름 묶음(config.js) 일부 (mini = 대기방 미니 게임 MINI),
 //   "minuteMs": 게임 1분의 길이, "rejoinMs": 끊긴 학생 정리 시간, "cleanupMs": 정리 주기,
 //   "fogCenter": 안개 후보 번호 고정, "itemSeq": 상자에서 나올 아이템 차례, "lootFurniture": 상자를 숨길 가구 번호 목록,
 //   "testGive": true 면 시험용 메시지 testGive(아이템 바로 주기)를 받는다,
@@ -60,7 +61,7 @@ function applyOverride(target, src) {
     else if (v && typeof v === 'object' && target[k] && typeof target[k] === 'object') applyOverride(target[k], v);
   }
 }
-const GROUPS = { chase: CHASE, mafia: MAFIA, fog: FOG, loot: LOOT, streak: STREAK, energy: ENERGY, items: ITEMS };
+const GROUPS = { chase: CHASE, mafia: MAFIA, fog: FOG, loot: LOOT, streak: STREAK, energy: ENERGY, items: ITEMS, mini: MINI };
 for (const [name, target] of Object.entries(GROUPS)) applyOverride(target, OVR[name]);
 const MINUTE_MS = Number(OVR.minuteMs) || 60_000;
 const AUTO_SEC_MS = Number(OVR.autoSecMs) || 1000; // 자동 시작의 1초 길이 (시험에서만 줄인다)
@@ -330,6 +331,7 @@ function roomView(room, viewer = null) {
             color: p.color,
             character: p.character,
             connected: !!p.ws,
+            ...(!game && mini.status(p) ? { mini: mini.status(p) } : null), // 대기방: 'practice' 연습 중 · 'duel' 대전 중 (14 명세)
             ...(game
               ? {
                   x: p.x,
@@ -794,6 +796,7 @@ function broadcast(room) {
 }
 
 function closeRoom(room, reason) {
+  mini.clearRoom(room, null); // 대전 시계를 멈춘다
   for (const p of room.players.values()) {
     send(p.ws, { t: 'closed', reason });
     if (p.ws) p.ws.session = null;
@@ -805,6 +808,7 @@ function closeRoom(room, reason) {
 
 // 학생을 방에서 뺀다 (나가기·내보내기·오래 끊김 정리)
 function removePlayer(room, p) {
+  if (room.phase === 'lobby') mini.onGone(room, p); // 대기방 미니 게임: 나감과 같게
   room.players.delete(p.id);
   if (room.pickedChasers.includes(p.id)) {
     room.pickedChasers = room.pickedChasers.filter((id) => id !== p.id);
@@ -1107,7 +1111,11 @@ function sendAway(room, now = Date.now()) {
   send(room.teacherWs, { t: 'away', list: [...room.players.values()].map((p) => ({ id: p.id, away: !!p.away, ms: Math.round(awayTotal(p, now)) })) });
 }
 
+// 대기방 미니 게임 (14 명세, server/minigames.js)
+const mini = createMini({ send, fail, broadcast, shuffle });
+
 const handlers = {
+  ...mini.handlers,
   // 선생님: 방 만들기
   create(ws, m) {
     if (ws.session) return fail(ws, 'already_in_room', '이미 방에 들어와 있어요.');
@@ -1206,6 +1214,7 @@ const handlers = {
     if (same) {
       // 같은 이름이 연결이 끊긴 채 남아 있으면 그 학생이 돌아온 것으로 보고 이어 준다
       if (same.ws) return fail(ws, 'name_taken', '같은 이름이 이미 있어요. 다른 이름을 써 주세요.');
+      if (room.phase === 'lobby') mini.onGone(room, same); // 대기방 미니 게임: 새 화면은 연습·대전 밖에서 시작한다
       same.token = newToken();
       same.ws = ws;
       same.leftAt = 0;
@@ -1215,6 +1224,7 @@ const handlers = {
       send(ws, { t: 'joined', code: room.code, id: same.id, token: same.token });
       broadcast(room);
       if (room.phase === 'game') sendMe(room, same);
+      else mini.sendList(room, same);
       return;
     }
     if (room.players.size >= LIMITS.maxPlayers) return fail(ws, 'room_full', '방이 가득 찼어요.');
@@ -1246,6 +1256,7 @@ const handlers = {
     send(ws, { t: 'joined', code: room.code, id: player.id, token: player.token });
     broadcast(room);
     if (room.phase === 'game') sendMe(room, player);
+    else mini.sendList(room, player);
   },
 
   // 새로고침·연결 끊김 뒤 다시 들어오기
@@ -1270,6 +1281,9 @@ const handlers = {
     }
     const player = [...room.players.values()].find((p) => p.token === token);
     if (!player) return fail(ws, 'resume_failed', '이전 방을 찾지 못했어요.');
+    // 대기방 미니 게임: 다시 들어온 화면은 연습·대전 밖에서 시작하므로 서버도 '나감'으로 맞춘다.
+    // (옛 연결을 바꿀 때는 아래에서 session 을 먼저 지워 close 처리가 건너뛰어지므로 여기서 부른다)
+    if (room.phase === 'lobby') mini.onGone(room, player);
     if (player.ws && player.ws !== ws) {
       player.ws.session = null;
       player.ws.close(4000, 'replaced');
@@ -1283,7 +1297,7 @@ const handlers = {
     if (room.phase === 'game') {
       sendMe(room, player);
       if (player.current) send(ws, questionMessage(room, player.current));
-    }
+    } else mini.sendList(room, player);
   },
 
   // 학생: 캐릭터 바꾸기 (대기방에서만)
@@ -2191,6 +2205,7 @@ function startGame(room) {
     room.solvedTotal = 0;
     room.over = null;
     room.records = [];
+    mini.clearRoom(room, 'game'); // 대기방 연습·대전은 모두 즉시 끝 (14 명세 0절)
     room.phase = 'game';
     broadcast(room);
     for (const p of room.players.values()) sendMe(room, p);
@@ -2359,6 +2374,8 @@ wss.on('connection', (ws, req) => {
       s.player.loot = null;
       // 끊기면 '다른 화면'은 끄고 시간 합계를 멈춘다 (끊김은 따로 보인다)
       if (s.player.away && rooms.has(s.room.code)) setAway(s.room, s.player, false, now);
+      // 대기방 미니 게임: 끊기면 연습 창은 닫히고 대전은 '나감' 처리
+      if (s.room.phase === 'lobby' && rooms.has(s.room.code)) mini.onGone(s.room, s.player);
     }
     if (rooms.has(s.room.code)) broadcast(s.room);
   });

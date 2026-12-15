@@ -148,6 +148,18 @@
         <button id="s-leave" class="btn small ghost" type="button">나가기</button>
       </div>
     </section>
+    <!-- 대기방 미니 게임 (client/lobbymini.js, 14 명세) -->
+    <section class="card mini-card">
+      <div>
+        <h2 class="mini-title">기다리는 동안 해 볼까요?</h2>
+        <p class="hint">연습과 대전은 점수에 들어가지 않아요. 선생님이 시작하면 바로 게임으로 들어가요.</p>
+        <p id="s-mini-note" class="mini-note" hidden>선생님이 문제를 올리면 할 수 있어요.</p>
+      </div>
+      <div class="mini-actions">
+        <button id="s-prac" class="btn primary" type="button">📝 연습 문제 풀기</button>
+        <button id="s-duel" class="btn accent" type="button">⚔️ 랜턴 대전</button>
+      </div>
+    </section>
     <h2 class="section-title">캐릭터 고르기</h2>
     <div id="s-picker" class="picker"></div>
     <h2 class="section-title">함께하는 친구들 <span id="s-count"></span></h2>
@@ -326,6 +338,28 @@
       </section>
     </div>
   </main>
+
+  <!-- 대기방: 연습 문제 (client/lobbymini.js) -->
+  <dialog id="dlg-prac" class="dlg mini-dlg" aria-labelledby="pr-title">
+    <header class="mission-head">
+      <h2 id="pr-title" class="chip">📝 연습 문제</h2>
+      <span id="pr-stats" class="mini-stats"></span>
+    </header>
+    <p class="mission-note">연습이라 점수에 들어가지 않아요. 틀리면 정답을 알려 줘요!</p>
+    <div id="pr-q" class="du-q"></div>
+    <p id="pr-feedback" class="mission-feedback" role="status" aria-live="polite"></p>
+    <footer class="dlg-foot">
+      <button id="pr-close" class="btn small ghost" type="button">그만하기</button>
+      <button id="pr-next" class="btn primary" type="button" hidden>다음 문제</button>
+    </footer>
+  </dialog>
+
+  <!-- 대기방: 랜턴 대전 (client/lobbymini.js) -->
+  <dialog id="dlg-duel" class="dlg mini-dlg" aria-labelledby="du-title">
+    <h2 id="du-title">⚔️ 랜턴 대전</h2>
+    <div id="du-body" class="du-body" role="status" aria-live="polite"></div>
+    <footer id="du-foot" class="dlg-foot"></footer>
+  </dialog>
 
   <!-- 놀이 방법 (manual.js) -->
   <dialog id="dlg-manual" class="dlg wide">

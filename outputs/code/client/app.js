@@ -14,6 +14,7 @@ import { KEYS, keyHint, applyKeyHints, watchKeyboard } from './keys.js';
 import { drawQr } from './qr.js';
 import { buildNextPanel, nextLine, qlistLine, applyRotate, canRotate } from './nextset.js';
 import { QLIB_EVENT } from './qlib.js';
+import { initLobbyMini } from './lobbymini.js';
 
 const $ = (id) => document.getElementById(id);
 // 이 화면이 어느 페이지인가: 학생 출입 페이지(./) 또는 선생님 페이지(./teacher/, body data-role="teacher")
@@ -102,6 +103,7 @@ const mmss = (ms) => {
 let game = null; // 지금 돌아가는 게임 화면
 let gameStarting = false;
 let mission = null; // 퀴즈 창
+let lobbyMini = null; // 대기방 미니 게임: 연습·랜턴 대전 (lobbymini.js)
 let myInfo = null; // 내 상황 (서버가 알려 준 것)
 let loading = false; // 시작 로딩 화면 중
 let pendingIntro = null; // 로딩이 끝나면 보여 줄 역할 안내
@@ -1091,6 +1093,7 @@ function connect() {
   };
   ws.onclose = () => {
     $('offline').hidden = false;
+    if (lobbyMini) lobbyMini.reset(); // 끊기면 서버가 대전을 '나감'으로 처리한다
     setTimeout(connect, 1500);
   };
 }
@@ -1202,7 +1205,10 @@ const onMessage = {
     autoUntil = m.autoLeft ? Date.now() + m.autoLeft : 0; // 자동 시작 예정 시각
     showAutoLeft();
     if (!session) return;
-    if (m.phase === 'game') return enterGame();
+    if (m.phase === 'game') {
+      if (lobbyMini) lobbyMini.reset(); // 본 게임 시작: 연습·대전 창을 닫는다
+      return enterGame();
+    }
     leaveGame();
     if (session.role === 'teacher') renderTeacher();
     else renderStudent();
@@ -1284,6 +1290,7 @@ const onMessage = {
     if (m.code === 'resume_failed') return goHome();
     if (CREATE_ERRORS.has(m.code)) showCreateMsg(m.msg); // 선생님 첫 화면: 방 만들기 실패 이유를 버튼 아래에도 남긴다
     notebookPending = false;
+    if (lobbyMini) lobbyMini.onError(m.code);
     toast(m.msg || '문제가 생겼어요.');
   },
 };
@@ -1299,6 +1306,7 @@ function showCreateMsg(msg) {
 
 function goHome(msg) {
   showCreateMsg('');
+  if (lobbyMini) lobbyMini.reset();
   leaveGame();
   saveSession(null);
   room = null;
@@ -1444,6 +1452,19 @@ function renderPlayers(container, opts) {
       const name = el.querySelector('.name');
       name.prepend(...awayMark(p));
     }
+    if (opts.mini) {
+      // 대기방 미니 게임 꼬리표 (14 명세): 연습 중 · 대전 중
+      const text = p.mini === 'practice' ? '📝 연습 중' : p.mini === 'duel' ? '⚔️ 대전 중' : '';
+      let tag = el.querySelector('.mini-tag');
+      if (text) {
+        if (!tag) {
+          tag = document.createElement('span');
+          tag.className = 'mini-tag';
+          el.querySelector('.name').after(tag);
+        }
+        tag.textContent = text;
+      } else if (tag) tag.remove();
+    }
   }
   for (const el of have.values()) el.remove();
   if (!room.players.length) {
@@ -1558,6 +1579,7 @@ function renderLobbyPlayers() {
     size: 120,
     kick: true,
     away: true,
+    mini: true,
     empty: '아직 아무도 없어요. 학생들에게 방 번호를 알려 주세요!',
   });
 }
@@ -1623,6 +1645,7 @@ function renderStudent() {
     b.querySelector('canvas').dataset.color = me.color;
   }
   renderPlayers($('s-players'), { size: 84, empty: '' });
+  if (lobbyMini) lobbyMini.render(room);
 }
 
 // ───────────── 처음 한 번 준비 ─────────────
@@ -1763,6 +1786,10 @@ function init() {
       if (room && room.phase === 'game' && !room.over) openNotebook();
     },
   });
+  if (!TEACHER_PAGE) {
+    lobbyMini = initLobbyMini({ send, toast, getRoom: () => room, myId: () => session && session.id, charCanvas });
+    Object.assign(onMessage, lobbyMini.onMessage); // pracQ · pracResult · duels · duel · duelEnd
+  }
   initReport();
   $('g-report').addEventListener('click', () => send({ t: 'report' }));
   $('t-report').addEventListener('click', () => send({ t: 'report' }));

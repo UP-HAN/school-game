@@ -525,6 +525,44 @@ input::placeholder { color: #a39cb8; }
 .mission-feedback.no { color: #d6454a; }
 .mission-card.shake { animation: shake .35s; }
 
+/* 대기방 미니 게임 (14 명세: 연습 모드 · 랜턴 대전) */
+.mini-card { margin-top: 18px; display: flex; gap: 14px 18px; align-items: center; flex-wrap: wrap; }
+.mini-card > div:first-child { flex: 1; min-width: 220px; }
+.mini-title { font-size: 1.3rem; margin-bottom: 4px; }
+.mini-note { margin: 6px 0 0; font-weight: 700; color: #b23a3a; }
+.mini-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.mini-actions .btn { min-height: 56px; }
+.mini-dlg { display: grid; gap: 10px; }
+.mini-dlg:not([open]) { display: none; }
+.mini-dlg .mission-head h2 { margin: 0; font-size: 1rem; }
+.mini-stats { font-size: .95rem; font-weight: 700; color: var(--muted); }
+.du-q { display: grid; gap: 12px; }
+.du-q .mission-text { font-size: 1.35rem; margin: 0; }
+.choice.right { background: #bdf0c9 !important; outline: 4px solid var(--ok); }
+.choice.picked:not(.right) { background: #e9e6f0 !important; }
+.du-body, .du-top { display: grid; gap: 10px; }
+.du-head { margin: 0; font-size: 1.25rem; font-weight: 700; }
+.du-head.win { font-size: 1.5rem; color: #b86b00; }
+.du-sub { margin: 6px 0 0; font-size: 1.05rem; }
+.du-make .btn { flex: 1; min-height: 52px; }
+.du-rows, .du-list { display: grid; gap: 6px; }
+.du-row { display: flex; align-items: center; gap: 10px; padding: 6px 10px; background: #fff; border: 3px solid var(--ink); border-radius: 14px; }
+.du-row.me { background: #fff1c9; }
+.du-row.win { background: #ffe08a; box-shadow: 3px 3px 0 var(--ink); }
+.du-row.left { opacity: .4; }
+.du-who { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; font-weight: 700; }
+.du-who canvas { width: 40px; height: 40px; flex: none; }
+.du-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.du-lamps { display: flex; gap: 4px; }
+.du-lamp { width: 18px; height: 24px; border: 3px solid var(--ink); border-radius: 6px 6px 8px 8px; background: #4a4470; }
+.du-lamp.on { background: radial-gradient(circle at 50% 55%, #fff 0 20%, #ffd76a 45%, var(--amber) 100%); box-shadow: 0 0 10px #ffd76a; }
+.du-note { min-width: 3.5em; font-size: .9rem; font-weight: 700; color: var(--muted); text-align: right; }
+.du-time { margin: 0; font-weight: 700; color: var(--muted); }
+.du-time.hurry { color: #d6454a; }
+.du-tail p { margin: 0; }
+@media (max-width: 700px) { .du-lamp { width: 14px; height: 20px; } }
+.player .mini-tag { display: inline-block; margin-top: 4px; padding: 2px 8px; font-size: .8rem; font-weight: 700; background: #efe8ff; border: 2px solid var(--ink); border-radius: 10px; }
+
 /* 선생님: 문제 세트 */
 .qset-card { margin-top: 20px; display: flex; gap: 18px; align-items: center; flex-wrap: wrap; }
 .qset-status { flex: 1; min-width: 240px; }

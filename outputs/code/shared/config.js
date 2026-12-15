@@ -107,6 +107,18 @@ export const QLIST_MAX = 20;
 export const Q_ROTATE = ['off', 'seq', 'random'];
 // 딴짓 표시 (10 명세 C): 창을 떠난 지 이만큼 지나면 '다른 화면', 게임 중 선생님에게 다시 알리는 간격, 1초에 받는 focus 최대 수
 export const AWAY = { blurMs: 3000, sendMs: 2000, perSec: 5 };
+// 대기방 미니 게임 (14 명세): 연습 모드 · 랜턴 대전(2~3인). 시간 값은 시험에서 TEST_OVERRIDES.mini 로 줄인다.
+export const MINI = {
+  duelSizes: [2, 3], // 대전 인원
+  lanterns: 5, // 먼저 이만큼 켜면 우승
+  roundMs: 20000, // 한 문제 제한 시간
+  countdownMs: 3000, // 정원이 차고 시작까지
+  revealMs: 2000, // 라운드 결과(정답·누가 켰나) 보여 주는 시간
+  resultMs: 5000, // 결과 화면 (이 시간이 지나야 [다시 하기]를 누를 수 있다)
+  overKeepMs: 90000, // 결과 화면이 이만큼 지나도 아무도 안 나가면 대전을 정리한다 (대전 수 자리 차지 막기)
+  maxDuels: 10, // 한 방에 열린 대전 수
+  perSec: 8, // 1초에 받는 미니 게임 메시지 최대 수 (넘으면 무시)
+};
 
 // 잠귀신 술래잡기 규칙 숫자 (06 명세 10-1절). 안개 단계에 따라 바뀌는 값은 FOG 표의 0단계가 이 값이다.
 export const CHASE = {

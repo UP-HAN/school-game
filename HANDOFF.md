@@ -242,3 +242,11 @@
 - 고침: `client/app.js` `syncWakeLock()` — 학생 페이지가 대기방·게임 화면에 있는 동안 `navigator.wakeLock.request('screen')`(화면 꺼짐 막기). 탭이 다시 보이면·화면을 만지면 다시 건다. 선생님 페이지는 걸지 않는다. 지원 안 하는 브라우저(옛 아이패드 사파리 16.4 미만 등)·배터리 절약 모드에서는 그대로 꺼질 수 있다.
 - 클라이언트만 바뀜 → 반영은 `git pull` 만(서버 다시 켤 필요 없음, 학생은 새로 고침해야 적용).
 - 2026-12-13 운영 서버에 반영 확인(509edd9 까지 git pull, 방 0개일 때 `sudo systemctl restart lantern`, 학생·선생님 페이지 200, 공개 app.js 에 syncWakeLock 있음).
+
+## 5-19. 대기방 미니 게임: 연습 모드 · 랜턴 대전 (2026-12-15, 아직 운영 서버에 안 올림)
+- 기준 명세 `outputs/14-spec-lobby-minigames.md`, 보고서 `outputs/15-report-lobby-minigames.md`. 계기: 4명이 안 모이면 시작을 못 해서 아침에 학생들이 기다리기만 함.
+- 학생 대기방에 [📝 연습 문제 풀기](방 문제로 혼자, 틀리면 정답 공개, 위쪽에 푼 수·맞힌 수·연속) · [⚔️ 랜턴 대전](2인·3인, 같은 문제를 먼저 맞히면 랜턴 1개, 5개 먼저 우승, 오답은 그 라운드 잠김, 20초 제한, 나가면 2인은 끝·3인은 2명으로 계속). 선생님 대기방 학생 카드에 `📝 연습 중`/`⚔️ 대전 중` 꼬리표. 본 게임이 시작되면 모두 즉시 끝나고 게임 화면으로.
+- 연습·대전은 room.records·리포트·CSV·본 게임 문제 기록(seen/missed/streak)에 넣지 않는다. 규칙 코드 `server/minigames.js`(index.js 는 연결만), 화면 `client/lobbymini.js`, 숫자 `shared/config.js` 의 `MINI`. 메시지: `pracNext`·`pracAnswer`·`pracClose`·`duelCreate{size}`·`duelJoin{id}`·`duelAnswer`·`duelAgain`·`duelLeave` / `pracQ`·`pracResult`·`duels`·`duel`·`duelEnd{reason}`, 방 정보 학생 칸 `mini`(대기방만).
+- 검수 뒤 고침(수정 1회차): 재연결로 연결이 바뀔 때도 연습·대전에서 빼기(꼬리표·막힘 남지 않게), 주인이 나간 뒤 다시 하기 주인 바꾸기, 대전 중 주관식 입력칸 포커스 유지, 결과 화면 90초 뒤 자동 정리(`duelEnd{reason:'expired'}`), 연습 문제가 안 오면 [다시 받기]. 보고서 8절.
+- 시험: 새 `server/test-minigames.js` 75개(포트 3310~3314, `npm test` 에 넣음. 이미 있는 `test-lobby.js` 와 이름이 겹치지 않게 함). 크로미움으로 학생 탭 3~4개 + 선생님 탭 확인(연습·2인·3인 대전·대전 중 시작 → 게임 화면), 콘솔 오류 없음.
+- 서버 파일이 바뀌어서 반영하려면 서버를 한 번 다시 켜야 한다(`git pull` → 방 0개일 때 `sudo systemctl restart lantern`). 확인 못 한 것: 태블릿·휴대폰 실제 기기, 실제 시간(20초 등) 그대로의 체감.
