@@ -243,7 +243,7 @@
 - 클라이언트만 바뀜 → 반영은 `git pull` 만(서버 다시 켤 필요 없음, 학생은 새로 고침해야 적용).
 - 2026-12-13 운영 서버에 반영 확인(509edd9 까지 git pull, 방 0개일 때 `sudo systemctl restart lantern`, 학생·선생님 페이지 200, 공개 app.js 에 syncWakeLock 있음).
 
-## 5-19. 대기방 미니 게임: 연습 모드 · 랜턴 대전 (2026-12-15, 아직 운영 서버에 안 올림)
+## 5-19. 대기방 미니 게임: 연습 모드 · 랜턴 대전 (2026-12-15, 2026-12-16 운영 서버 반영)
 - 기준 명세 `outputs/14-spec-lobby-minigames.md`, 보고서 `outputs/15-report-lobby-minigames.md`. 계기: 4명이 안 모이면 시작을 못 해서 아침에 학생들이 기다리기만 함.
 - 학생 대기방에 [📝 연습 문제 풀기](방 문제로 혼자, 틀리면 정답 공개, 위쪽에 푼 수·맞힌 수·연속) · [⚔️ 랜턴 대전](2인·3인, 같은 문제를 먼저 맞히면 랜턴 1개, 5개 먼저 우승, 오답은 그 라운드 잠김, 20초 제한, 나가면 2인은 끝·3인은 2명으로 계속). 선생님 대기방 학생 카드에 `📝 연습 중`/`⚔️ 대전 중` 꼬리표. 본 게임이 시작되면 모두 즉시 끝나고 게임 화면으로.
 - 연습·대전은 room.records·리포트·CSV·본 게임 문제 기록(seen/missed/streak)에 넣지 않는다. 규칙 코드 `server/minigames.js`(index.js 는 연결만), 화면 `client/lobbymini.js`, 숫자 `shared/config.js` 의 `MINI`. 메시지: `pracNext`·`pracAnswer`·`pracClose`·`duelCreate{size}`·`duelJoin{id}`·`duelAnswer`·`duelAgain`·`duelLeave` / `pracQ`·`pracResult`·`duels`·`duel`·`duelEnd{reason}`, 방 정보 학생 칸 `mini`(대기방만).
